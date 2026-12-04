@@ -1,7 +1,7 @@
 """Read-only public routes.
 
-Creating and updating monitors waits for a later milestone. This router
-does not expose those methods.
+Monitor and incident writes live on the admin router. Probes live on
+``POST /internal/run-checks``. This router does not expose those methods.
 """
 
 from datetime import UTC, datetime

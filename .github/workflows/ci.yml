@@ -64,12 +64,11 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - name: Status page is a later milestone
+      - name: Web package is absent
         if: hashFiles('web/package.json') == ''
         run: |
-          echo "web/ has no package yet."
-          echo "The public status page is a later milestone."
-          echo "When web/package.json exists, this job lints, typechecks, tests, and builds it."
+          echo "web/ has no package.json."
+          echo "When it exists, this job lints, typechecks, tests, and builds it."
 
       - name: Set up Node
         if: hashFiles('web/package.json') != ''

@@ -2,13 +2,13 @@
 
 Run ``python -m status_monitor.seed`` after migrations. ``ADMIN_EMAIL`` and
 ``ADMIN_PASSWORD`` create that user when the email is missing. The password
-of an existing user is left unchanged. ``DEMO_MODE`` also ensures the
-published demo account and the two seeded monitors. Re-running the command
-resets the demo password to the documented value and recreates a missing
-seeded monitor. It does not delete monitors someone added.
+of an existing user is left unchanged. ``DEMO_MODE`` resets the published
+demo password and, when the monitor table is empty, inserts the seeded
+public monitors. It does not add those rows when any monitor already exists,
+and it does not delete monitors someone added.
 """
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from status_monitor.config import demo_mode, get_admin_email, get_admin_password
@@ -30,21 +30,24 @@ def ensure_user(session: Session, email: str, password: str, *, reset: bool) -> 
 
 
 def ensure_demo_monitors(session: Session) -> None:
-    """Insert any missing seeded demo monitors. Existing rows stay."""
+    """Insert the seeded demo monitors when the table has no rows.
+
+    A table that already has a monitor is left unchanged, including when a
+    seeded URL is missing.
+    """
+    count = session.scalar(select(func.count()).select_from(Monitor)) or 0
+    if count:
+        return
     for name, url, interval in DEMO_MONITORS:
-        existing = session.scalar(
-            select(Monitor).where(Monitor.seeded.is_(True), Monitor.url == url)
-        )
-        if existing is None:
-            session.add(
-                Monitor(
-                    name=name,
-                    url=url,
-                    enabled=True,
-                    interval_seconds=interval,
-                    seeded=True,
-                )
+        session.add(
+            Monitor(
+                name=name,
+                url=url,
+                enabled=True,
+                interval_seconds=interval,
+                seeded=True,
             )
+        )
 
 
 def seed(session: Session) -> None:

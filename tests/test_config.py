@@ -132,6 +132,14 @@ def test_wildcard_origin_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
         get_cors_origins()
 
 
+def test_pages_origin_is_accepted(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(
+        "CORS_ORIGINS",
+        "https://dkupratis-debug.github.io",
+    )
+    assert get_cors_origins() == ["https://dkupratis-debug.github.io"]
+
+
 def test_empty_origins_allow_none(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("CORS_ORIGINS", "")
     assert get_cors_origins() == []

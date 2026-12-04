@@ -1,7 +1,8 @@
 """Probe monitor URLs and store one Check row per enabled monitor.
 
-Nothing in the HTTP application calls :func:`run_checks`. A later milestone
-schedules it. ``interval_seconds`` is stored and not applied here.
+``POST /internal/run-checks`` calls :func:`run_checks`. A GitHub Actions
+schedule posts to that route. ``interval_seconds`` is stored and not applied
+here.
 
 Each hop is checked by :mod:`status_monitor.ssrf`, then requested with httpx.
 Automatic redirects stay off. The request URL host is the address that

@@ -3,64 +3,102 @@
 [![CI](https://github.com/dkupratis-debug/status-monitor/actions/workflows/ci.yml/badge.svg)](https://github.com/dkupratis-debug/status-monitor/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/github/license/dkupratis-debug/status-monitor)](LICENSE)
 
-A small status page and uptime monitor. The API stores monitors, check results, and incidents in PostgreSQL. A public page reads that data. An admin can sign in and edit monitors and incident notes. Checks are not on a schedule, and the page is not deployed.
+A small uptime monitor and public status page. It stores monitors, check results, and incidents in PostgreSQL, probes each enabled URL on a schedule, and shows the result in a browser. It is a portfolio project: one API, one database, and a static page. There is no multi-tenant product and no claimed user base.
 
-**Status: in progress.** Admin login and a demo mode work. Nothing runs checks on a timer, and no route starts a check. See `SECURITY.md` for auth, SSRF, and demo limits.
+The page and the API are not deployed from this repository by itself. The placeholders below are the URLs to fill in after Neon, Render, and GitHub Pages exist.
 
-## What works now
+- Status page: `https://<pages-host>/status-monitor/`
+- API: `https://<service>.onrender.com`
+- API docs: `https://<service>.onrender.com/docs`
 
-- `GET /health` reports that the process is up. It does not touch the database.
-- `GET /status` lists each enabled monitor with its name, URL host, state (`up`, `down`, or `unknown`), latest latency, uptime over 24 hours and 7 days, and the current open incident when there is one. The host has no userinfo, port, path, or query. A window with no checks has no uptime percentage. Disabled monitors are omitted. The stored check error is not included.
-- `GET /incidents` lists incidents, newest first. `state` is `open` or `resolved`. `limit` is 1–100 (default 50) and `offset` pages the rest. The response has the monitor name, host, start, end, and admin notes. It does not include the stored error text.
-- `run_checks` opens an incident after `INCIDENT_FAILURE_THRESHOLD` consecutive failures (default 2) and resolves it on the next success. A monitor has at most one open incident. An admin can also resolve an incident and set its notes.
-- `GET /monitors/{id}/checks` returns recent checks, newest first, with `limit` (1–100, default 50) and `offset`.
-- `GET /monitors` lists every monitor, including the stored URL and whether the row was seeded. It is not authenticated.
-- `POST /auth/login` checks an Argon2id password and returns an HS256 JWT with an `exp` claim. Admin routes require that token. A wrong email and a wrong password return the same `401`. Ten login attempts per minute per socket address return `429` on the next one. The limiter is in memory and applies to this process only.
-- With a token, `POST /monitors`, `PATCH /monitors/{id}`, and `DELETE /monitors/{id}` create, update, enable, disable, or delete a monitor. Creating a monitor, or changing its URL, runs the same SSRF checks as the checker. `PATCH /incidents/{id}` sets notes and can mark the incident resolved.
-- `python -m status_monitor.seed` creates an admin from `ADMIN_EMAIL` and `ADMIN_PASSWORD` when that email is missing. It does not replace an existing password and does not print the password.
-- `DEMO_MODE=true` publishes `demo@example.com` / `demo-password` on `GET /config`. New URLs must match `MONITOR_HOST_ALLOWLIST` (an empty allowlist rejects them). The monitor count is capped at 10, including seeded and disabled rows. A demo create holds a transaction advisory lock across the count and the insert, so concurrent requests cannot slip past that cap. Seeded `example.com` and `example.org` monitors cannot be deleted or have their URL changed. Enable, disable, rename, and interval changes are allowed. Running the seed command again resets the demo password and recreates a missing seeded monitor. It does not delete monitors you added.
-- `web/` is a React status page with an admin login. The token is kept in `sessionStorage`. Log out clears it. When demo mode is on, the page shows the demo credentials and the limits above.
-- Alembic creates `monitors`, `checks`, `incidents`, and `users`.
-- `SECRET_KEY` signs the login tokens. It has no default. Outside `APP_ENV=dev` and `APP_ENV=test`, a published placeholder or a key shorter than 32 characters stops the process.
-- `DATABASE_URL` may use a `postgresql://` or `postgres://` scheme. The app rewrites it to the psycopg 3 driver and leaves query parameters such as `sslmode` in place.
+## Demo login
 
-`GET /monitors` is still public. Do not put a secret in a monitor URL if other people can reach this process.
+With `DEMO_MODE=true`, the status page reads `GET /config` and shows the fake account:
 
-## Checks
+- Email: `demo@example.com`
+- Password: `demo-password`
 
-`status_monitor.checker.run_checks` GETs each enabled monitor with httpx and commits one `checks` row: `ok`, `status_code`, `latency_ms`, and `error`. A final status from 200 through 299 is `ok`. Anything else is a failed check, including a rejected URL. `interval_seconds` is stored and not applied. Disabled monitors are skipped. The API process does not call this function.
+Those values are published on purpose. They are not a private credential. The demo holds at most 10 monitors. New URLs must be on `MONITOR_HOST_ALLOWLIST`. Seeded rows cannot be deleted or have their URL changed. Enable, disable, rename, and interval changes are allowed. See [Demo limits](#demo-limits).
 
-Only `http` and `https` are requested. Userinfo in the URL is rejected. DNS is resolved first, and the host is rejected when any returned address is loopback, private, link-local, multicast, reserved, unspecified, the shared range `100.64.0.0/10`, or a cloud metadata address (`169.254.169.254`, `fd00:ec2::254`). IPv4-mapped IPv6 is judged as the embedded IPv4 address. Automatic redirects are off. The checker follows at most five redirects itself and runs the same checks on every hop.
+## Architecture
 
-The TCP connection uses an address from that lookup, not a second resolution of the name. The Host header stays the original host. HTTPS also sets `sni_hostname` to that host, which httpcore uses as the TLS server name, and certificate verification stays on. `HTTP_PROXY` and `HTTPS_PROXY` are ignored so a proxy cannot resolve the name instead. An HTTPS check of a bare IP fails unless the certificate matches that IP.
+```mermaid
+flowchart LR
+  browser[Browser]
+  pages[GitHub Pages]
+  actions[GitHub Actions]
+  api[FastAPI on Render]
+  db[(Neon Postgres)]
+  targets[Public URLs]
 
-`MONITOR_HOST_ALLOWLIST` is optional. Unset or empty does not add a host restriction. A comma-separated list allows only those exact hosts, compared without case or a trailing dot. It is not a suffix list. `*` is rejected.
-
-After a monitor row exists, a local interpreter can run the checks. This contacts the URL.
-
-```bash
-python - <<'PY'
-from status_monitor.checker import run_checks
-from status_monitor.db import get_session_factory
-
-with get_session_factory()() as session:
-    for row in run_checks(session):
-        print(row.monitor_id, row.ok, row.status_code, row.latency_ms, row.error)
-PY
+  browser --> pages
+  browser --> api
+  actions -->|"POST /internal/run-checks"| api
+  api --> db
+  api --> targets
 ```
 
-## Planned milestones
+The static page is built in `web/` and published at `/status-monitor/`. It calls the API with `VITE_API_BASE_URL`. Every five minutes, GitHub Actions posts to the API. The API probes the enabled monitors, writes checks and incidents, and serves the public summary. Render's free instance sleeps when it is idle. The workflow waits and retries once so a cold start can finish.
 
-1. Scaffold, models, Alembic, health check, and CI. Done.
-2. HTTP checker with httpx and SSRF protection. Done. No route or schedule calls the checker yet.
-3. Public status page in `web/` (React, TypeScript, and Vite) with latency and uptime. Done. It is not deployed.
-4. Incidents opened after consecutive failures and resolved on recovery. Done.
-5. Admin authentication with JWT (HS256) and Argon2id passwords, plus `DEMO_MODE`. This is the current milestone. Checks are not scheduled.
-6. A GitHub Actions schedule, every 5 minutes, that POSTs to an authenticated `/internal/run-checks` endpoint and retries once if the host is cold. Deploy notes for a Render free web service, Neon, and GitHub Pages. No Render cron job. Not started.
+## Stack
+
+- Python 3.12, FastAPI, SQLAlchemy 2, Alembic, psycopg 3, Pydantic Settings
+- Argon2id passwords (`argon2-cffi`) and HS256 JWTs (`PyJWT`)
+- httpx for probes, with the SSRF checks in `status_monitor.ssrf`
+- PostgreSQL. Local Compose uses Postgres 16. The deploy notes use Neon.
+- React, TypeScript, and Vite for the status page and admin screens
+- GitHub Actions for CI, the check schedule, and GitHub Pages
+- Render free web service from the Dockerfile. There is no Render cron job.
+
+## What the API does
+
+| Method | Path | Auth | What it does |
+| --- | --- | --- | --- |
+| `GET` | `/health` | No | Process is up. Does not query the database. |
+| `GET` | `/config` | No | Demo flag. Demo credentials are included only when demo mode is on. |
+| `GET` | `/status` | No | Enabled monitors: host, state, latency, 24h and 7d uptime, open incident. |
+| `GET` | `/incidents` | No | Incidents, newest first. Includes admin notes. Omits the stored check error. |
+| `GET` | `/monitors` | No | Every monitor, including the stored URL. Newest first. |
+| `GET` | `/monitors/{id}/checks` | No | Recent checks, newest first. `limit` 1–100, `offset`. |
+| `POST` | `/auth/login` | No | Email and password for a short-lived bearer token. |
+| `POST` | `/monitors` | Admin JWT | Create a monitor after the SSRF checks. |
+| `PATCH` | `/monitors/{id}` | Admin JWT | Update, enable, or disable a monitor. |
+| `DELETE` | `/monitors/{id}` | Admin JWT | Delete a monitor. |
+| `PATCH` | `/incidents/{id}` | Admin JWT | Set notes and optionally resolve. |
+| `POST` | `/internal/run-checks` | `X-Run-Checks-Token` | Probe enabled monitors. Returns counts only. |
+
+`GET /status` returns `up`, `down`, or `unknown`. Uptime is a percentage to one decimal, or null when that window has no checks. The host has no userinfo, port, path, or query. `GET /monitors` is still public and returns the stored URL. Do not put a secret in a monitor URL.
+
+A failed check streak of `INCIDENT_FAILURE_THRESHOLD` (default 2) opens one incident. The next success resolves it. A monitor has at most one open incident. An admin can also resolve an incident and set notes. Notes are public. The stored probe error is not.
+
+Login returns an HS256 JWT with `sub` and `exp`. The default lifetime is 30 minutes. A wrong email and a wrong password return the same `401`. Ten attempts per minute per client address return `429` on the next one. The limiter is in memory and covers this process only.
+
+`POST /internal/run-checks` returns `503` when `RUN_CHECKS_TOKEN` is unset. A missing or wrong `X-Run-Checks-Token` returns `401` with the same body. A match runs `run_checks` and returns `checked`, `ok`, and `failed`. It does not return URLs or error text.
+
+## Security
+
+Details are in [SECURITY.md](SECURITY.md). Short version:
+
+- Probes allow only `http` and `https`, reject userinfo, and reject a host when any resolved address is loopback, private, link-local, multicast, reserved, unspecified, `100.64.0.0/10`, or a metadata address. The TCP connection uses an address from that lookup. `HTTP_PROXY` and `HTTPS_PROXY` are ignored.
+- `MONITOR_HOST_ALLOWLIST` is an optional exact-host list. It is not a suffix list. `*` is rejected.
+- Admin passwords are Argon2id hashes. `SECRET_KEY` signs tokens, has no default, and must be at least 32 characters outside `APP_ENV=dev` and `APP_ENV=test`. Published placeholders are refused in that case.
+- The check token is compared as SHA-256 digests so a length difference does not return early.
+- Demo mode publishes the fake login and limits monitor changes. It is not a private deployment.
+
+## Demo limits
+
+`DEMO_MODE=true` is for a public trial.
+
+- The login is `demo@example.com` / `demo-password`, shown on the page from `GET /config`.
+- When the monitor table is empty, seed inserts three seeded rows: `https://example.com/`, `https://www.githubstatus.com/`, and `https://httpbin.org/status/200`. If any monitor already exists, seed does not add them and does not delete what is there. Re-running seed still resets the demo password.
+- Those URLs need `MONITOR_HOST_ALLOWLIST=example.com,www.githubstatus.com,httpbin.org`. The allowlist is exact hosts. `www.githubstatus.com` does not allow `githubstatus.com`.
+- New URLs must pass the SSRF checks and match the allowlist. An empty allowlist rejects creates and URL changes.
+- At most 10 monitors, including seeded and disabled rows. A create holds a transaction advisory lock across the count and the insert.
+- Seeded rows cannot be deleted or have their URL changed. Enable, disable, rename, and interval changes are allowed.
 
 ## Run it locally
 
-Docker Compose builds the API and starts PostgreSQL 16. The API container applies migrations, runs `python -m status_monitor.seed`, then serves traffic. With the example env, seed does nothing: `DEMO_MODE` is false and the admin email and password are empty. `APP_ENV=dev` lets the process use the placeholder signing key from `.env.example`.
+Docker Compose builds the API and starts PostgreSQL 16. The container applies migrations, runs `python -m status_monitor.seed`, then listens on `0.0.0.0:$PORT` (8000 when `PORT` is unset).
 
 ```bash
 docker compose up --build
@@ -69,16 +107,9 @@ docker compose up --build
 - API: <http://127.0.0.1:8000> (`GET /health` returns `{"status":"ok"}`)
 - PostgreSQL: port 5432, user `status`, password `status`, database `status_monitor`
 
-Those database values, and `SECRET_KEY=dev-only-change-me-not-a-real-secret`, are the placeholders in `.env.example`. They are not private credentials. A process that other people can reach needs a unique `SECRET_KEY` of at least 32 characters, and `APP_ENV` left unset.
+The database password and `SECRET_KEY=dev-only-change-me-not-a-real-secret` are the placeholders in `.env.example`. They are not private credentials. `APP_ENV=dev` is what lets the process accept that key. A process other people can reach needs a unique `SECRET_KEY` of at least 32 characters and `APP_ENV` left unset.
 
-`GET /monitors` returns `[]` until a row exists. Insert one if you want to see the list:
-
-```bash
-docker compose exec db psql -U status -d status_monitor \
-  -c "INSERT INTO monitors (name, url) VALUES ('Example', 'https://example.com');"
-```
-
-To work on the API without running it in Compose, use Python 3.12, start only the database, and run Uvicorn yourself:
+Without Compose, use Python 3.12 and the database only:
 
 ```bash
 python -m venv .venv
@@ -90,10 +121,10 @@ export DATABASE_URL=postgresql://status:status@localhost:5432/status_monitor
 export SECRET_KEY=dev-only-change-me-not-a-real-secret
 alembic upgrade head
 python -m status_monitor.seed
-uvicorn status_monitor.main:app --reload
+uvicorn status_monitor.main:app --host 0.0.0.0 --port 8000
 ```
 
-Set `ADMIN_EMAIL` and `ADMIN_PASSWORD` (at least 8 characters) before the seed command to create the first admin. Set `DEMO_MODE=true` and `MONITOR_HOST_ALLOWLIST` to use the published demo account instead. The demo password is `demo-password`. It is not a secret.
+Set `ADMIN_EMAIL` and `ADMIN_PASSWORD` (at least 8 characters) before seed to create an admin. The command does not print the password and does not replace an existing admin password. Set `DEMO_MODE=true` and the allowlist above to use the published demo account. Set `RUN_CHECKS_TOKEN` to call `POST /internal/run-checks` locally. Leave `TRUST_PROXY` unset unless a reverse proxy is in front of the process.
 
 The status page, from `web/`:
 
@@ -102,13 +133,11 @@ npm install
 npm run dev
 ```
 
-Vite serves <http://localhost:5173/status-monitor/>. The base path is `/status-monitor/` so a later GitHub Pages deploy can use that path. The page calls `VITE_API_BASE_URL` when that variable is set at build or dev time, and otherwise calls `http://127.0.0.1:8000`. There is no hosted page yet.
+Vite serves <http://localhost:5173/status-monitor/>. The base path is `/status-monitor/`. The page calls `VITE_API_BASE_URL` when that variable is set, and otherwise `http://127.0.0.1:8000`.
 
 ## Tests
 
-CI has three jobs. Lint and test runs Ruff, mypy, and pytest against PostgreSQL. Web runs ESLint, the TypeScript check, Vitest, and the production build in `web/`. Docker image builds the API image from `requirements.lock` and requests `/health`.
-
-Pytest uses the `DATABASE_URL` above. Monitor tests create a separate database named `status_monitor_test` on that server, migrate it, and clear it between tests. The health and settings tests do not use PostgreSQL. `tests/conftest.py` sets `APP_ENV=test` so the published placeholder key is accepted.
+CI has three jobs. Lint and test runs Ruff, mypy, and pytest against PostgreSQL. Web runs ESLint, the TypeScript check, Vitest, and the production build. Docker image builds from `requirements.lock` and requests `/health`.
 
 ```bash
 export APP_ENV=test
@@ -120,59 +149,59 @@ mypy src
 pytest
 ```
 
-From `web/`:
+From `web/`: `npm run lint`, `npm run typecheck`, and `npm test`.
 
-```bash
-npm run lint
-npm run typecheck
-npm test
-```
+Pytest creates `status_monitor_test` on the same server, migrates it, and clears it between tests. `APP_ENV=test` accepts the published placeholder key.
 
-## API
+## Deploy
 
-| Method | Path | What it does |
-| --- | --- | --- |
-| `GET` | `/health` | Process is up. Does not query the database. |
-| `GET` | `/status` | Enabled monitors: host, state, latest latency, 24h and 7d uptime, open incident. |
-| `GET` | `/incidents` | Incidents, newest first. `state` is `open` or `resolved`. `limit` 1–100, `offset`. |
-| `GET` | `/config` | Whether demo mode is on. Demo credentials are included only then. |
-| `GET` | `/monitors` | Every monitor, including the stored URL. Newest first. No authentication. |
-| `GET` | `/monitors/{id}/checks` | Recent checks, newest first. `limit` 1–100 (default 50), `offset`. |
-| `POST` | `/auth/login` | Email and password for a short-lived bearer token. |
-| `POST` | `/monitors` | Create a monitor. Requires the bearer token. The URL is checked for SSRF. |
-| `PATCH` | `/monitors/{id}` | Update, enable, or disable a monitor. Requires the bearer token. |
-| `DELETE` | `/monitors/{id}` | Delete a monitor. Requires the bearer token. |
-| `PATCH` | `/incidents/{id}` | Set notes and optionally resolve. Requires the bearer token. |
+Nothing in this repository creates the Neon database, the Render service, the GitHub secret, or the Pages site. The steps below are the ones to run by hand after merge.
 
-A request without a token to an admin route returns `401`. It does not create or change a row.
+1. Create a Neon project and copy the Postgres connection string (`postgresql://...?...sslmode=require`). The app rewrites `postgresql://` to the psycopg driver and keeps `sslmode`.
+2. In Render, create a Blueprint from `render.yaml`, or create a free web service from the Dockerfile in this repo. The image listens on `0.0.0.0:$PORT`. Render sets `PORT`. The health check path is `/health`. The container runs `alembic upgrade head` and `python -m status_monitor.seed` before it serves.
+3. Set the `sync: false` values in the Render Dashboard. Do not commit them.
+   - `DATABASE_URL`: the Neon URL
+   - `SECRET_KEY`: at least 32 characters, not the placeholder in `.env.example`
+   - `RUN_CHECKS_TOKEN`: a long random string, one line, no spaces
+   - `ADMIN_EMAIL` and `ADMIN_PASSWORD`: optional extra admin. Leave both empty to skip. The demo account is created when `DEMO_MODE=true`.
+4. The Blueprint sets `DEMO_MODE=true`, `MONITOR_HOST_ALLOWLIST=example.com,www.githubstatus.com,httpbin.org`, `CORS_ORIGINS=https://dkupratis-debug.github.io`, and `TRUST_PROXY=true`. The Pages origin has no path. `TRUST_PROXY` makes login limits use the rightmost `X-Forwarded-For` address, which is the one Render appended.
+5. In the GitHub repo, set Actions secrets `STATUS_MONITOR_API_URL` (the Render origin, no path) and `RUN_CHECKS_TOKEN` (the same value as on Render). Set the Actions variable `VITE_API_BASE_URL` to that same origin. Turn on GitHub Pages with GitHub Actions as the source. `.github/workflows/pages.yml` builds `web/` and deploys `web/dist` to `/status-monitor/` on pushes to `main` that touch `web/`, and on manual dispatch. `.github/workflows/run-checks.yml` posts every five minutes and can also be dispatched. If either secret is missing, that workflow prints a notice and exits successfully so a fork does not fail.
+
+There is no Render cron service. The schedule is the GitHub Actions workflow.
+
+## Limitations
+
+- A Render free web service sleeps after a period without traffic. The first request after that waits for the process to start. The check workflow uses a 60 second timeout and, on failure, waits 20 seconds and tries once more. A cold start longer than that fails the run until the next one.
+- GitHub's five-minute cron is not a clock. Runs can start late, or be skipped when Actions is delayed or disabled.
+- The login rate limit lives in the memory of one process. A restart clears it. A second instance would not share it. This deploy is one free instance.
+- `GET /monitors` is public and returns full URLs. The status page uses `GET /status`, which returns hosts only.
+- Demo mode is a public login with a published password. Do not use it for data you need to keep private.
+- Seed does not restore the three demo monitors once any monitor row exists.
+- The service is not highly available, and this README does not claim uptime, traffic, or users.
 
 ## Project structure
 
 ```
 src/status_monitor/
-  main.py        FastAPI app, CORS, security headers, GET /health and /config
-  routes.py      Public GET /status, /monitors, /incidents, and checks
+  main.py         FastAPI app, CORS, GET /health and /config
+  routes.py       Public status, monitors, incidents, and checks
   admin_routes.py Authenticated monitor and incident changes
-  auth.py        POST /auth/login
-  security.py    Argon2id passwords and JWT checks
-  rate_limit.py  In-memory login limiter for this process
-  seed.py        First admin and demo seed
-  demo.py        Published demo account and seeded monitors
-  status.py      Uptime and current state
-  incidents.py   Open and resolve incidents from check streaks
-  models.py      Monitor, Check, Incident, and User tables
-  schemas.py     Response models
-  db.py          SQLAlchemy session
-  config.py      Settings from the environment
-  headers.py     Response headers
-  ssrf.py        URL and address checks
-  checker.py     httpx probe and run_checks
-alembic/         Schema migrations
-tests/           pytest
-web/             React and TypeScript status page and admin login
-docker/          API container entrypoint
-docker-compose.yml
-requirements.lock
+  auth.py         POST /auth/login
+  internal.py     POST /internal/run-checks
+  security.py     Argon2id passwords and JWT checks
+  rate_limit.py   In-memory login limiter for this process
+  seed.py         First admin and demo seed
+  demo.py         Published demo account and seeded monitors
+  checker.py      httpx probe and run_checks
+  ssrf.py         URL and address checks
+  incidents.py    Open and resolve incidents from check streaks
+  models.py       Monitor, Check, Incident, and User
+alembic/          Schema migrations
+web/              React status page and admin login
+.github/workflows/
+  ci.yml          Lint, tests, and the image build
+  run-checks.yml  Scheduled probe trigger
+  pages.yml       GitHub Pages deploy
+render.yaml       Render web service definition
 SECURITY.md
-.github/workflows/ci.yml
 ```

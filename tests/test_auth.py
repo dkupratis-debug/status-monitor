@@ -351,7 +351,26 @@ def test_seed_keeps_an_existing_admin_and_resets_the_demo_password(
     assert owner is not None and demo is not None
     assert owner.hashed_password == owner_hash
     assert verify_password(DEMO_PASSWORD, demo.hashed_password) is True
-    assert len(monitors) == 2
+    assert len(monitors) == 3
+
+
+@pytest.mark.uses_database
+def test_demo_seed_skips_monitors_when_any_exist(
+    engine: object, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from sqlalchemy.engine import Engine
+
+    assert isinstance(engine, Engine)
+    monkeypatch.setenv("DEMO_MODE", "true")
+    with Session(engine) as session:
+        session.add(Monitor(name="Mine", url="https://example.com/mine"))
+        session.commit()
+    with Session(engine) as session:
+        seed(session)
+        rows = session.scalars(select(Monitor)).all()
+    assert len(rows) == 1
+    assert rows[0].name == "Mine"
+    assert rows[0].seeded is False
 
 
 @pytest.mark.uses_database
