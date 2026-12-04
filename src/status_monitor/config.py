@@ -55,6 +55,8 @@ class Settings(BaseSettings):
     demo_mode: str = ""
     admin_email: str = ""
     admin_password: str = ""
+    run_checks_token: str = ""
+    trust_proxy: str = ""
 
     @field_validator("database_url")
     @classmethod
@@ -112,8 +114,8 @@ def get_cors_origins() -> list[str]:
     """Return allowed browser origins. ``*`` is rejected.
 
     An unset variable allows the Vite dev server. An empty value allows none.
-    The status page is a later milestone. The list is enforced now so a
-    wildcard cannot be set when that page is added.
+    The GitHub Pages origin is ``https://dkupratis-debug.github.io`` with no
+    path. A wildcard is rejected.
     """
     raw = get_settings().cors_origins
     origins = [part.strip() for part in raw.split(",") if part.strip()]
@@ -183,6 +185,28 @@ def get_token_ttl_minutes() -> int:
     if minutes < 1:
         raise RuntimeError("ACCESS_TOKEN_EXPIRE_MINUTES must be at least 1")
     return minutes
+
+
+def get_run_checks_token() -> str | None:
+    """Return ``RUN_CHECKS_TOKEN``, or ``None`` when it is unset or blank.
+
+    The value is not logged. A missing token makes ``POST /internal/run-checks``
+    answer 503 instead of accepting a caller.
+    """
+    token = get_settings().run_checks_token.strip()
+    if token == "":
+        return None
+    return token
+
+
+def trust_proxy() -> bool:
+    """Return whether login limits may use the proxy's client address.
+
+    Unset, empty, and any other value keep the socket peer. ``1``, ``true``,
+    ``yes``, and ``on`` use the rightmost ``X-Forwarded-For`` entry, which is
+    the address a single reverse proxy appended.
+    """
+    return get_settings().trust_proxy.strip().lower() in _TRUE_VALUES
 
 
 def get_port() -> int:

@@ -86,6 +86,14 @@ class IncidentPage(BaseModel):
     incidents: list[IncidentRead]
 
 
+class RunChecksSummary(BaseModel):
+    """Counts from one ``run_checks`` pass. No URL or error text."""
+
+    checked: int
+    ok: int
+    failed: int
+
+
 class PublicConfig(BaseModel):
     """Non-secret settings the browser may show.
 

@@ -2,7 +2,7 @@
 
 Authenticated routes create and change monitors and add incident notes.
 ``checker.run_checks`` inserts Check rows and opens or resolves incidents.
-The API process does not call it.
+``POST /internal/run-checks`` calls it.
 """
 
 from datetime import datetime

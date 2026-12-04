@@ -1,0 +1,54 @@
+name: Run checks
+
+on:
+  schedule:
+    # Every 5 minutes. GitHub may start the run later than the clock time.
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+# This job only calls the deployed API. It does not read the repository.
+permissions: {}
+
+concurrency:
+  group: run-checks
+  cancel-in-progress: false
+
+jobs:
+  run:
+    name: POST /internal/run-checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Skip when the API secret is missing
+        id: gate
+        env:
+          API_URL: ${{ secrets.STATUS_MONITOR_API_URL }}
+          TOKEN: ${{ secrets.RUN_CHECKS_TOKEN }}
+        run: |
+          if [ -z "$API_URL" ] || [ -z "$TOKEN" ]; then
+            echo "::notice::STATUS_MONITOR_API_URL or RUN_CHECKS_TOKEN is not set. Skipping checks."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Run checks
+        if: steps.gate.outputs.skip != 'true'
+        env:
+          API_URL: ${{ secrets.STATUS_MONITOR_API_URL }}
+          TOKEN: ${{ secrets.RUN_CHECKS_TOKEN }}
+        run: |
+          set -eu
+          url="${API_URL%/}/internal/run-checks"
+          post() {
+            curl --fail-with-body --silent --show-error \
+              --max-time 60 \
+              --request POST \
+              --header "X-Run-Checks-Token: ${TOKEN}" \
+              "$url"
+          }
+          if ! post; then
+            echo "First attempt failed. Waiting 20s for a cold start, then retrying once."
+            sleep 20
+            post
+          fi
+          echo

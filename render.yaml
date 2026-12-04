@@ -1,0 +1,33 @@
+# API only. This file does not create a database or any other resource by
+# itself. DATABASE_URL is the Neon connection string, entered in the
+# Dashboard because sync: false is not stored in git.
+# The container entrypoint runs Alembic migrations and the seed command,
+# then listens on 0.0.0.0:$PORT.
+services:
+  - type: web
+    name: status-monitor
+    runtime: docker
+    plan: free
+    region: oregon
+    healthCheckPath: /health
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: SECRET_KEY
+        sync: false
+      - key: RUN_CHECKS_TOKEN
+        sync: false
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: DEMO_MODE
+        value: "true"
+      - key: MONITOR_HOST_ALLOWLIST
+        value: example.com,www.githubstatus.com,httpbin.org
+      - key: CORS_ORIGINS
+        value: https://dkupratis-debug.github.io
+      - key: TRUST_PROXY
+        value: "true"

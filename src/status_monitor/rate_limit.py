@@ -2,14 +2,17 @@
 
 One process, one window. A restart clears the counts. This matches a single
 instance and does not coordinate across more than one process. The address
-is the socket peer. Forwarded headers are ignored, so a caller cannot pick
-a fresh bucket by setting them.
+is the socket peer unless ``TRUST_PROXY`` is on. Then the rightmost
+``X-Forwarded-For`` entry is used, because that is the address a single
+reverse proxy appended. Earlier entries are whatever the client sent.
 """
 
 import threading
 import time
 
 from starlette.requests import Request
+
+from status_monitor.config import trust_proxy
 
 LOGIN_LIMIT = 10
 LOGIN_WINDOW_SECONDS = 60
@@ -50,7 +53,12 @@ login_limiter = LoginLimiter(LOGIN_LIMIT, LOGIN_WINDOW_SECONDS)
 
 
 def client_address(request: Request) -> str:
-    """Socket peer used to bucket login attempts."""
+    """Address used to bucket login attempts."""
+    if trust_proxy():
+        forwarded = request.headers.get("x-forwarded-for", "")
+        parts = [part.strip() for part in forwarded.split(",") if part.strip()]
+        if parts:
+            return parts[-1]
     if request.client is None or not request.client.host:
         return "unknown"
     return request.client.host

@@ -1,8 +1,8 @@
 """HTTP application for the status monitor.
 
 Monitors, checks, and incidents are stored in PostgreSQL. The process
-serves a health check, a read-only monitor list, and a public status
-summary. Nothing here probes a URL.
+serves a health check, a public status summary, and admin changes.
+``POST /internal/run-checks`` is the only route that probes a URL.
 """
 
 from collections.abc import AsyncIterator
@@ -19,6 +19,7 @@ from status_monitor.auth import router as auth_router
 from status_monitor.config import demo_mode, get_cors_origins, validate_secret_key
 from status_monitor.demo import DEMO_EMAIL, DEMO_MONITOR_CAP, DEMO_PASSWORD
 from status_monitor.headers import SecurityHeadersMiddleware
+from status_monitor.internal import router as internal_router
 from status_monitor.routes import router
 from status_monitor.schemas import PublicConfig
 
@@ -52,6 +53,7 @@ app.add_middleware(SecurityHeadersMiddleware)
 app.include_router(router)
 app.include_router(auth_router)
 app.include_router(admin_router)
+app.include_router(internal_router)
 
 
 @app.get("/config", response_model=PublicConfig)
