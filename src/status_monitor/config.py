@@ -3,6 +3,8 @@
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from status_monitor.ssrf import parse_host_allowlist
+
 _DEFAULT_DATABASE_URL = (
     "postgresql+psycopg://status:status@localhost:5432/status_monitor"
 )
@@ -47,6 +49,7 @@ class Settings(BaseSettings):
     app_env: str = ""
     port: str = "8000"
     cors_origins: str = "http://localhost:5173"
+    monitor_host_allowlist: str = ""
 
     @field_validator("database_url")
     @classmethod
@@ -112,6 +115,16 @@ def get_cors_origins() -> list[str]:
     if any(origin == "*" for origin in origins):
         raise RuntimeError("CORS_ORIGINS must list explicit origins, not *")
     return origins
+
+
+def get_monitor_host_allowlist() -> frozenset[str] | None:
+    """Return hosts the checker may request, or ``None`` when unset.
+
+    Unset and empty allow any host that passes the SSRF checks. Entries are
+    exact hosts, compared without case or a trailing dot, not suffixes and
+    not URLs. ``*`` is rejected.
+    """
+    return parse_host_allowlist(get_settings().monitor_host_allowlist)
 
 
 def get_port() -> int:

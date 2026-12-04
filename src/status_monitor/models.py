@@ -1,7 +1,7 @@
 """Persisted monitors, checks, and incidents.
 
-This milestone creates the tables. No route writes checks or incidents, and
-no route creates a monitor. Later milestones fill these rows.
+No route creates a monitor or an incident. ``checker.run_checks`` inserts
+Check rows. Nothing in the API process calls it yet.
 """
 
 from datetime import datetime
@@ -27,7 +27,7 @@ class Base(DeclarativeBase):
 
 
 class Monitor(Base):
-    """One URL the monitor will check, once that checker exists."""
+    """One URL ``checker.run_checks`` will probe while ``enabled`` is true."""
 
     __tablename__ = "monitors"
     __table_args__ = (
@@ -59,7 +59,7 @@ class Monitor(Base):
 
 
 class Check(Base):
-    """One probe of a monitor. The checker that inserts these is later."""
+    """One probe of a monitor. ``checker.run_checks`` inserts these rows."""
 
     __tablename__ = "checks"
     __table_args__ = (
