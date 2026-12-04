@@ -14,11 +14,19 @@ from urllib.parse import urlsplit
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from status_monitor.models import Check, Monitor
+from status_monitor.models import Check, Incident, Monitor
 
 MonitorState = Literal["up", "down", "unknown"]
 WINDOW_24H = timedelta(hours=24)
 WINDOW_7D = timedelta(days=7)
+
+
+@dataclass(frozen=True)
+class OpenIncident:
+    """The monitor's current open incident. No stored error text."""
+
+    id: int
+    started_at: datetime
 
 
 @dataclass(frozen=True)
@@ -32,6 +40,7 @@ class MonitorStatus:
     latency_ms: int | None
     uptime_24h: float | None
     uptime_7d: float | None
+    open_incident: OpenIncident | None
 
 
 def public_host(url: str) -> str | None:
@@ -87,6 +96,17 @@ def _window_counts(
     return int(total), int(ok_count)
 
 
+def _open_incident(session: Session, monitor_id: int) -> OpenIncident | None:
+    row = session.scalars(
+        select(Incident)
+        .where(Incident.monitor_id == monitor_id, Incident.resolved_at.is_(None))
+        .limit(1)
+    ).first()
+    if row is None:
+        return None
+    return OpenIncident(id=row.id, started_at=row.started_at)
+
+
 def monitor_status(
     session: Session, monitor: Monitor, *, now: datetime
 ) -> MonitorStatus:
@@ -102,6 +122,7 @@ def monitor_status(
         latency_ms=None if latest is None else latest.latency_ms,
         uptime_24h=uptime_percent(day_ok, day_total),
         uptime_7d=uptime_percent(week_ok, week_total),
+        open_incident=_open_incident(session, monitor.id),
     )
 
 

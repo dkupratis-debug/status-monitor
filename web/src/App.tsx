@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import { fetchRecentChecks, fetchStatus } from './api.ts'
-import type { CheckRow, MonitorState, StatusMonitor } from './types.ts'
+import { fetchIncidents, fetchRecentChecks, fetchStatus } from './api.ts'
+import type { CheckRow, Incident, MonitorState, StatusMonitor } from './types.ts'
 
 type Overall = 'operational' | 'partial' | 'outage' | 'unknown'
 
@@ -44,6 +44,30 @@ function formatLatency(value: number | null): string {
     return 'No data'
   }
   return `${value} ms`
+}
+
+function formatDuration(
+  startedAt: string,
+  resolvedAt: string | null,
+  now = Date.now(),
+): string {
+  const start = Date.parse(startedAt)
+  const end = resolvedAt === null ? now : Date.parse(resolvedAt)
+  const minutes = Math.max(0, Math.round((end - start) / 60000))
+  if (minutes < 1) {
+    return 'Less than a minute'
+  }
+  if (minutes < 60) {
+    return minutes === 1 ? '1 minute' : `${minutes} minutes`
+  }
+  const hours = Math.floor(minutes / 60)
+  const rest = minutes % 60
+  const hourLabel = hours === 1 ? '1 hour' : `${hours} hours`
+  if (rest === 0) {
+    return hourLabel
+  }
+  const minuteLabel = rest === 1 ? '1 minute' : `${rest} minutes`
+  return `${hourLabel} ${minuteLabel}`
 }
 
 function checkLabel(check: CheckRow): string {
@@ -106,14 +130,68 @@ function MonitorCard({
           <dd>{formatPercent(monitor.uptime_7d)}</dd>
         </div>
       </dl>
+      {monitor.open_incident !== null ? (
+        <p>
+          Incident open since{' '}
+          <time dateTime={monitor.open_incident.started_at}>
+            {new Date(monitor.open_incident.started_at).toLocaleString()}
+          </time>
+          .
+        </p>
+      ) : null}
       <HistoryBar checks={checks} />
     </article>
+  )
+}
+
+function IncidentList({
+  incidents,
+  empty,
+}: {
+  incidents: Incident[]
+  empty: string
+}) {
+  if (incidents.length === 0) {
+    return <p>{empty}</p>
+  }
+  return (
+    <ul className="incidents">
+      {incidents.map((incident) => (
+        <li key={incident.id}>
+          <p>
+            <strong>{incident.monitor_name}</strong>
+            {incident.host === null ? null : <span> {incident.host}</span>}
+          </p>
+          <p>
+            Started{' '}
+            <time dateTime={incident.started_at}>
+              {new Date(incident.started_at).toLocaleString()}
+            </time>
+            {incident.resolved_at === null ? (
+              <span>. Ongoing.</span>
+            ) : (
+              <>
+                . Ended{' '}
+                <time dateTime={incident.resolved_at}>
+                  {new Date(incident.resolved_at).toLocaleString()}
+                </time>
+                .
+              </>
+            )}{' '}
+            Duration {formatDuration(incident.started_at, incident.resolved_at)}.
+          </p>
+        </li>
+      ))}
+    </ul>
   )
 }
 
 type LoadedPage = {
   monitors: StatusMonitor[]
   history: Record<number, CheckRow[] | null>
+  active: Incident[]
+  recent: Incident[]
+  incidentError: boolean
 }
 
 export function App() {
@@ -139,10 +217,35 @@ export function App() {
             }
           }),
         )
+        let active: Incident[] = []
+        let recentIncidents: Incident[] = []
+        let incidentError = false
+        try {
+          const [openPage, recentPage] = await Promise.all([
+            fetchIncidents('state=open&limit=100', controller.signal),
+            fetchIncidents('limit=20', controller.signal),
+          ])
+          if (
+            !Array.isArray(openPage.incidents) ||
+            !Array.isArray(recentPage.incidents)
+          ) {
+            throw new Error('Incident response was not a list')
+          }
+          active = openPage.incidents
+          recentIncidents = recentPage.incidents
+        } catch (reason) {
+          if (controller.signal.aborted) {
+            throw reason
+          }
+          incidentError = true
+        }
         if (!controller.signal.aborted) {
           setPage({
             monitors: status.monitors,
             history: Object.fromEntries(pages),
+            active,
+            recent: recentIncidents,
+            incidentError,
           })
         }
       } catch (reason) {
@@ -181,24 +284,44 @@ export function App() {
         <p className="banner loading" role="status">
           Loading status
         </p>
-      ) : page.monitors.length === 0 ? (
-        <p className="banner empty" role="status">
-          No monitors are enabled.
-        </p>
       ) : (
         <>
-          <p className={`banner ${summary}`} role="status">
-            {summary === null ? '' : OVERALL_LABEL[summary]}
-          </p>
-          <section className="cards" aria-label="Monitors">
-            {page.monitors.map((monitor) => (
-              <MonitorCard
-                key={monitor.id}
-                monitor={monitor}
-                checks={page.history[monitor.id] ?? null}
-              />
-            ))}
-          </section>
+          {page.monitors.length === 0 ? (
+            <p className="banner empty" role="status">
+              No monitors are enabled.
+            </p>
+          ) : (
+            <p className={`banner ${summary}`} role="status">
+              {summary === null ? '' : OVERALL_LABEL[summary]}
+            </p>
+          )}
+          {page.incidentError ? (
+            <p className="banner error" role="alert">
+              Incident history could not load.
+            </p>
+          ) : (
+            <>
+              <section aria-labelledby="active-incidents">
+                <h2 id="active-incidents">Active incidents</h2>
+                <IncidentList incidents={page.active} empty="No active incidents." />
+              </section>
+              <section aria-labelledby="recent-incidents">
+                <h2 id="recent-incidents">Recent incidents</h2>
+                <IncidentList incidents={page.recent} empty="No incidents yet." />
+              </section>
+            </>
+          )}
+          {page.monitors.length === 0 ? null : (
+            <section className="cards" aria-label="Monitors">
+              {page.monitors.map((monitor) => (
+                <MonitorCard
+                  key={monitor.id}
+                  monitor={monitor}
+                  checks={page.history[monitor.id] ?? null}
+                />
+              ))}
+            </section>
+          )}
         </>
       )}
     </main>

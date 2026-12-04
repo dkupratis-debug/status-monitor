@@ -50,6 +50,7 @@ class Settings(BaseSettings):
     port: str = "8000"
     cors_origins: str = "http://localhost:5173"
     monitor_host_allowlist: str = ""
+    incident_failure_threshold: str = "2"
 
     @field_validator("database_url")
     @classmethod
@@ -125,6 +126,23 @@ def get_monitor_host_allowlist() -> frozenset[str] | None:
     not URLs. ``*`` is rejected.
     """
     return parse_host_allowlist(get_settings().monitor_host_allowlist)
+
+
+def get_incident_failure_threshold() -> int:
+    """Return how many trailing failed checks open an incident.
+
+    Unset or blank uses 2. The value must be an integer of at least 1.
+    """
+    raw = get_settings().incident_failure_threshold.strip()
+    if raw == "":
+        raw = "2"
+    try:
+        threshold = int(raw)
+    except ValueError as exc:
+        raise RuntimeError("INCIDENT_FAILURE_THRESHOLD must be an integer") from exc
+    if threshold < 1:
+        raise RuntimeError("INCIDENT_FAILURE_THRESHOLD must be at least 1")
+    return threshold
 
 
 def get_port() -> int:

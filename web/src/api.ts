@@ -1,4 +1,4 @@
-import type { CheckPage, StatusResponse } from './types.ts'
+import type { CheckPage, IncidentPage, StatusResponse } from './types.ts'
 
 const DEFAULT_API_BASE_URL = 'http://127.0.0.1:8000'
 
@@ -29,4 +29,11 @@ export function fetchRecentChecks(
   signal?: AbortSignal,
 ): Promise<CheckPage> {
   return getJson<CheckPage>(`/monitors/${monitorId}/checks?limit=24`, signal)
+}
+
+export function fetchIncidents(
+  query: string,
+  signal?: AbortSignal,
+): Promise<IncidentPage> {
+  return getJson<IncidentPage>(`/incidents?${query}`, signal)
 }

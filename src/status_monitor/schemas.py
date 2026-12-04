@@ -23,6 +23,13 @@ class MonitorRead(BaseModel):
     created_at: datetime
 
 
+class OpenIncidentRead(BaseModel):
+    """An open incident on the status page. The stored error is omitted."""
+
+    id: int
+    started_at: datetime
+
+
 class StatusMonitorRead(BaseModel):
     """One enabled monitor on the public status page."""
 
@@ -33,6 +40,7 @@ class StatusMonitorRead(BaseModel):
     latency_ms: int | None
     uptime_24h: float | None
     uptime_7d: float | None
+    open_incident: OpenIncidentRead | None
 
 
 class StatusRead(BaseModel):
@@ -53,6 +61,27 @@ class CheckRead(BaseModel):
     status_code: int | None
     latency_ms: int | None
     error: str | None
+
+
+class IncidentRead(BaseModel):
+    """A public incident. ``last_error`` is not included."""
+
+    id: int
+    monitor_id: int
+    monitor_name: str
+    host: str | None
+    started_at: datetime
+    resolved_at: datetime | None
+    state: Literal["open", "resolved"]
+
+
+class IncidentPage(BaseModel):
+    """A page of incidents, newest first."""
+
+    limit: int
+    offset: int
+    total: int
+    incidents: list[IncidentRead]
 
 
 class CheckPage(BaseModel):

@@ -3,18 +3,20 @@
 [![CI](https://github.com/dkupratis-debug/status-monitor/actions/workflows/ci.yml/badge.svg)](https://github.com/dkupratis-debug/status-monitor/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/github/license/dkupratis-debug/status-monitor)](LICENSE)
 
-A small status page and uptime monitor. The API stores monitors, check results, and incidents in PostgreSQL. A public page reads that data. Later milestones open incidents, add admin auth, and schedule checks.
+A small status page and uptime monitor. The API stores monitors, check results, and incidents in PostgreSQL. A public page reads that data. Later milestones add admin auth and schedule checks.
 
-**Status: in progress.** The API can summarize enabled monitors and the browser can show that summary. It does not open incidents, authenticate callers, or run on a schedule. No HTTP route starts a check. The page is not deployed.
+**Status: in progress.** Failed checks can open an incident, and the status page lists them. It does not authenticate callers, accept manual incident notes, or run on a schedule. No HTTP route starts a check. The page is not deployed.
 
 ## What works now
 
 - `GET /health` reports that the process is up. It does not touch the database.
-- `GET /status` lists each enabled monitor with its name, URL host, state (`up`, `down`, or `unknown`), latest latency, and uptime over 24 hours and 7 days. The host has no userinfo, port, path, or query. A window with no checks has no uptime percentage. Disabled monitors are omitted.
+- `GET /status` lists each enabled monitor with its name, URL host, state (`up`, `down`, or `unknown`), latest latency, uptime over 24 hours and 7 days, and the current open incident when there is one. The host has no userinfo, port, path, or query. A window with no checks has no uptime percentage. Disabled monitors are omitted. The stored check error is not included.
+- `GET /incidents` lists incidents, newest first. `state` is `open` or `resolved`. `limit` is 1–100 (default 50) and `offset` pages the rest. The response has the monitor name, host, start, and end. It does not include the stored error text.
+- `run_checks` opens an incident after `INCIDENT_FAILURE_THRESHOLD` consecutive failures (default 2) and resolves it on the next success. A monitor has at most one open incident.
 - `GET /monitors/{id}/checks` returns recent checks, newest first, with `limit` (1–100, default 50) and `offset`.
 - `GET /monitors` still lists every monitor, including the stored URL. No route creates or updates a monitor.
-- `web/` is a React status page. It shows an overall banner, one card per monitor, and a bar of recent checks. State is written in text as well as color.
-- Alembic creates `monitors`, `checks`, and `incidents`. `run_checks` inserts a Check for each enabled monitor. Nothing writes an incident.
+- `web/` is a React status page. It shows an overall banner, active incidents, one card per monitor, a bar of recent checks, and a recent incident list with start, end, and duration. State is written in text as well as color.
+- Alembic creates `monitors`, `checks`, and `incidents`. `run_checks` inserts a Check for each enabled monitor and opens or resolves an incident from that result.
 - `SECRET_KEY` is required. Outside `APP_ENV=dev` and `APP_ENV=test`, a published placeholder or a key shorter than 32 characters stops the process. This milestone does not sign tokens with that key.
 - `DATABASE_URL` may use a `postgresql://` or `postgres://` scheme. The app rewrites it to the psycopg 3 driver and leaves query parameters such as `sslmode` in place.
 
@@ -47,8 +49,8 @@ PY
 
 1. Scaffold, models, Alembic, health check, and CI. Done.
 2. HTTP checker with httpx and SSRF protection. Done. No route or schedule calls the checker yet.
-3. Public status page in `web/` (React, TypeScript, and Vite) with latency and uptime. This is the current milestone. It is not deployed.
-4. Open an incident after consecutive failures, and resolve it when checks succeed again.
+3. Public status page in `web/` (React, TypeScript, and Vite) with latency and uptime. Done. It is not deployed.
+4. Incidents opened after consecutive failures and resolved on recovery. This is the current milestone. There are no manual notes.
 5. Admin authentication with JWT (HS256) and Argon2id passwords. `DEMO_MODE` blocks creating and updating monitors.
 6. A GitHub Actions schedule, every 5 minutes, that POSTs to an authenticated `/internal/run-checks` endpoint and retries once if the host is cold. Deploy notes for a Render free web service, Neon, and GitHub Pages. No Render cron job.
 
@@ -124,7 +126,8 @@ npm test
 | Method | Path | What it does |
 | --- | --- | --- |
 | `GET` | `/health` | Process is up. Does not query the database. |
-| `GET` | `/status` | Enabled monitors: host, state, latest latency, 24h and 7d uptime. |
+| `GET` | `/status` | Enabled monitors: host, state, latest latency, 24h and 7d uptime, open incident. |
+| `GET` | `/incidents` | Incidents, newest first. `state` is `open` or `resolved`. `limit` 1–100, `offset`. |
 | `GET` | `/monitors` | Every monitor, including the stored URL. Newest first. No authentication. |
 | `GET` | `/monitors/{id}/checks` | Recent checks, newest first. `limit` 1–100 (default 50), `offset`. |
 
@@ -137,6 +140,7 @@ src/status_monitor/
   main.py      FastAPI app, CORS, security headers, GET /health
   routes.py    GET /status, /monitors, and /monitors/{id}/checks
   status.py    Uptime and current state
+  incidents.py Open and resolve incidents from check streaks
   models.py    Monitor, Check, and Incident tables
   schemas.py   Response models
   db.py        SQLAlchemy session

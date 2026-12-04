@@ -1,7 +1,7 @@
 """Persisted monitors, checks, and incidents.
 
-No route creates a monitor or an incident. ``checker.run_checks`` inserts
-Check rows. Nothing in the API process calls it yet.
+No route creates a monitor. ``checker.run_checks`` inserts Check rows and
+opens or resolves incidents. Nothing in the API process calls it yet.
 """
 
 from datetime import datetime
@@ -85,9 +85,21 @@ class Check(Base):
 
 
 class Incident(Base):
-    """A stretch of failure for one monitor. Opening and resolving come later."""
+    """One open or resolved stretch of consecutive failures for a monitor.
+
+    At most one row per monitor has ``resolved_at`` null. ``last_error`` is
+    stored for a later admin view and is not part of the public API.
+    """
 
     __tablename__ = "incidents"
+    __table_args__ = (
+        Index(
+            "uq_incidents_one_open_per_monitor",
+            "monitor_id",
+            unique=True,
+            postgresql_where=text("resolved_at IS NULL"),
+        ),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     monitor_id: Mapped[int] = mapped_column(

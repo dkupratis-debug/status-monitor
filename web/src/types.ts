@@ -1,5 +1,10 @@
 export type MonitorState = 'up' | 'down' | 'unknown'
 
+export type OpenIncident = {
+  id: number
+  started_at: string
+}
+
 export type StatusMonitor = {
   id: number
   name: string
@@ -8,6 +13,24 @@ export type StatusMonitor = {
   latency_ms: number | null
   uptime_24h: number | null
   uptime_7d: number | null
+  open_incident: OpenIncident | null
+}
+
+export type Incident = {
+  id: number
+  monitor_id: number
+  monitor_name: string
+  host: string | null
+  started_at: string
+  resolved_at: string | null
+  state: 'open' | 'resolved'
+}
+
+export type IncidentPage = {
+  limit: number
+  offset: number
+  total: number
+  incidents: Incident[]
 }
 
 export type StatusResponse = {
