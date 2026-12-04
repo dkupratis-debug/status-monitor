@@ -1,7 +1,8 @@
-"""Persisted monitors, checks, and incidents.
+"""Persisted monitors, checks, incidents, and admin users.
 
-No route creates a monitor. ``checker.run_checks`` inserts Check rows and
-opens or resolves incidents. Nothing in the API process calls it yet.
+Authenticated routes create and change monitors and add incident notes.
+``checker.run_checks`` inserts Check rows and opens or resolves incidents.
+The API process does not call it.
 """
 
 from datetime import datetime
@@ -15,6 +16,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    false,
     func,
     text,
     true,
@@ -51,6 +53,11 @@ class Monitor(Base):
         Integer,
         default=300,
         server_default=text("300"),
+    )
+    seeded: Mapped[bool] = mapped_column(
+        Boolean,
+        default=False,
+        server_default=false(),
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -119,3 +126,18 @@ class Incident(Base):
         default=None,
     )
     last_error: Mapped[str | None] = mapped_column(Text, default=None)
+    notes: Mapped[str | None] = mapped_column(Text, default=None)
+
+
+class User(Base):
+    """An administrator. Passwords are stored only as Argon2id hashes."""
+
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    email: Mapped[str] = mapped_column(String(320), unique=True)
+    hashed_password: Mapped[str] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+    )

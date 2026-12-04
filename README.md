@@ -3,24 +3,28 @@
 [![CI](https://github.com/dkupratis-debug/status-monitor/actions/workflows/ci.yml/badge.svg)](https://github.com/dkupratis-debug/status-monitor/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/github/license/dkupratis-debug/status-monitor)](LICENSE)
 
-A small status page and uptime monitor. The API stores monitors, check results, and incidents in PostgreSQL. A public page reads that data. Later milestones add admin auth and schedule checks.
+A small status page and uptime monitor. The API stores monitors, check results, and incidents in PostgreSQL. A public page reads that data. An admin can sign in and edit monitors and incident notes. Checks are not on a schedule, and the page is not deployed.
 
-**Status: in progress.** Failed checks can open an incident, and the status page lists them. It does not authenticate callers, accept manual incident notes, or run on a schedule. No HTTP route starts a check. The page is not deployed.
+**Status: in progress.** Admin login and a demo mode work. Nothing runs checks on a timer, and no route starts a check. See `SECURITY.md` for auth, SSRF, and demo limits.
 
 ## What works now
 
 - `GET /health` reports that the process is up. It does not touch the database.
 - `GET /status` lists each enabled monitor with its name, URL host, state (`up`, `down`, or `unknown`), latest latency, uptime over 24 hours and 7 days, and the current open incident when there is one. The host has no userinfo, port, path, or query. A window with no checks has no uptime percentage. Disabled monitors are omitted. The stored check error is not included.
-- `GET /incidents` lists incidents, newest first. `state` is `open` or `resolved`. `limit` is 1–100 (default 50) and `offset` pages the rest. The response has the monitor name, host, start, and end. It does not include the stored error text.
-- `run_checks` opens an incident after `INCIDENT_FAILURE_THRESHOLD` consecutive failures (default 2) and resolves it on the next success. A monitor has at most one open incident.
+- `GET /incidents` lists incidents, newest first. `state` is `open` or `resolved`. `limit` is 1–100 (default 50) and `offset` pages the rest. The response has the monitor name, host, start, end, and admin notes. It does not include the stored error text.
+- `run_checks` opens an incident after `INCIDENT_FAILURE_THRESHOLD` consecutive failures (default 2) and resolves it on the next success. A monitor has at most one open incident. An admin can also resolve an incident and set its notes.
 - `GET /monitors/{id}/checks` returns recent checks, newest first, with `limit` (1–100, default 50) and `offset`.
-- `GET /monitors` still lists every monitor, including the stored URL. No route creates or updates a monitor.
-- `web/` is a React status page. It shows an overall banner, active incidents, one card per monitor, a bar of recent checks, and a recent incident list with start, end, and duration. State is written in text as well as color.
-- Alembic creates `monitors`, `checks`, and `incidents`. `run_checks` inserts a Check for each enabled monitor and opens or resolves an incident from that result.
-- `SECRET_KEY` is required. Outside `APP_ENV=dev` and `APP_ENV=test`, a published placeholder or a key shorter than 32 characters stops the process. This milestone does not sign tokens with that key.
+- `GET /monitors` lists every monitor, including the stored URL and whether the row was seeded. It is not authenticated.
+- `POST /auth/login` checks an Argon2id password and returns an HS256 JWT with an `exp` claim. Admin routes require that token. A wrong email and a wrong password return the same `401`. Ten login attempts per minute per socket address return `429` on the next one. The limiter is in memory and applies to this process only.
+- With a token, `POST /monitors`, `PATCH /monitors/{id}`, and `DELETE /monitors/{id}` create, update, enable, disable, or delete a monitor. Creating a monitor, or changing its URL, runs the same SSRF checks as the checker. `PATCH /incidents/{id}` sets notes and can mark the incident resolved.
+- `python -m status_monitor.seed` creates an admin from `ADMIN_EMAIL` and `ADMIN_PASSWORD` when that email is missing. It does not replace an existing password and does not print the password.
+- `DEMO_MODE=true` publishes `demo@example.com` / `demo-password` on `GET /config`. New URLs must match `MONITOR_HOST_ALLOWLIST` (an empty allowlist rejects them). The monitor count is capped at 10, including seeded and disabled rows. A demo create holds a transaction advisory lock across the count and the insert, so concurrent requests cannot slip past that cap. Seeded `example.com` and `example.org` monitors cannot be deleted or have their URL changed. Enable, disable, rename, and interval changes are allowed. Running the seed command again resets the demo password and recreates a missing seeded monitor. It does not delete monitors you added.
+- `web/` is a React status page with an admin login. The token is kept in `sessionStorage`. Log out clears it. When demo mode is on, the page shows the demo credentials and the limits above.
+- Alembic creates `monitors`, `checks`, `incidents`, and `users`.
+- `SECRET_KEY` signs the login tokens. It has no default. Outside `APP_ENV=dev` and `APP_ENV=test`, a published placeholder or a key shorter than 32 characters stops the process.
 - `DATABASE_URL` may use a `postgresql://` or `postgres://` scheme. The app rewrites it to the psycopg 3 driver and leaves query parameters such as `sslmode` in place.
 
-`GET /monitors` is not authenticated. Do not expose this process on a shared network. Authentication is a later milestone.
+`GET /monitors` is still public. Do not put a secret in a monitor URL if other people can reach this process.
 
 ## Checks
 
@@ -50,13 +54,13 @@ PY
 1. Scaffold, models, Alembic, health check, and CI. Done.
 2. HTTP checker with httpx and SSRF protection. Done. No route or schedule calls the checker yet.
 3. Public status page in `web/` (React, TypeScript, and Vite) with latency and uptime. Done. It is not deployed.
-4. Incidents opened after consecutive failures and resolved on recovery. This is the current milestone. There are no manual notes.
-5. Admin authentication with JWT (HS256) and Argon2id passwords. `DEMO_MODE` blocks creating and updating monitors.
-6. A GitHub Actions schedule, every 5 minutes, that POSTs to an authenticated `/internal/run-checks` endpoint and retries once if the host is cold. Deploy notes for a Render free web service, Neon, and GitHub Pages. No Render cron job.
+4. Incidents opened after consecutive failures and resolved on recovery. Done.
+5. Admin authentication with JWT (HS256) and Argon2id passwords, plus `DEMO_MODE`. This is the current milestone. Checks are not scheduled.
+6. A GitHub Actions schedule, every 5 minutes, that POSTs to an authenticated `/internal/run-checks` endpoint and retries once if the host is cold. Deploy notes for a Render free web service, Neon, and GitHub Pages. No Render cron job. Not started.
 
 ## Run it locally
 
-Docker Compose builds the API and starts PostgreSQL 16. The API container applies migrations, then serves traffic. `APP_ENV=dev` lets the process use the placeholder signing key from `.env.example`.
+Docker Compose builds the API and starts PostgreSQL 16. The API container applies migrations, runs `python -m status_monitor.seed`, then serves traffic. With the example env, seed does nothing: `DEMO_MODE` is false and the admin email and password are empty. `APP_ENV=dev` lets the process use the placeholder signing key from `.env.example`.
 
 ```bash
 docker compose up --build
@@ -85,8 +89,11 @@ export APP_ENV=dev
 export DATABASE_URL=postgresql://status:status@localhost:5432/status_monitor
 export SECRET_KEY=dev-only-change-me-not-a-real-secret
 alembic upgrade head
+python -m status_monitor.seed
 uvicorn status_monitor.main:app --reload
 ```
+
+Set `ADMIN_EMAIL` and `ADMIN_PASSWORD` (at least 8 characters) before the seed command to create the first admin. Set `DEMO_MODE=true` and `MONITOR_HOST_ALLOWLIST` to use the published demo account instead. The demo password is `demo-password`. It is not a secret.
 
 The status page, from `web/`:
 
@@ -128,31 +135,44 @@ npm test
 | `GET` | `/health` | Process is up. Does not query the database. |
 | `GET` | `/status` | Enabled monitors: host, state, latest latency, 24h and 7d uptime, open incident. |
 | `GET` | `/incidents` | Incidents, newest first. `state` is `open` or `resolved`. `limit` 1–100, `offset`. |
+| `GET` | `/config` | Whether demo mode is on. Demo credentials are included only then. |
 | `GET` | `/monitors` | Every monitor, including the stored URL. Newest first. No authentication. |
 | `GET` | `/monitors/{id}/checks` | Recent checks, newest first. `limit` 1–100 (default 50), `offset`. |
+| `POST` | `/auth/login` | Email and password for a short-lived bearer token. |
+| `POST` | `/monitors` | Create a monitor. Requires the bearer token. The URL is checked for SSRF. |
+| `PATCH` | `/monitors/{id}` | Update, enable, or disable a monitor. Requires the bearer token. |
+| `DELETE` | `/monitors/{id}` | Delete a monitor. Requires the bearer token. |
+| `PATCH` | `/incidents/{id}` | Set notes and optionally resolve. Requires the bearer token. |
 
-`POST /monitors` returns 405. There is no create or update route.
+A request without a token to an admin route returns `401`. It does not create or change a row.
 
 ## Project structure
 
 ```
 src/status_monitor/
-  main.py      FastAPI app, CORS, security headers, GET /health
-  routes.py    GET /status, /monitors, and /monitors/{id}/checks
-  status.py    Uptime and current state
-  incidents.py Open and resolve incidents from check streaks
-  models.py    Monitor, Check, and Incident tables
-  schemas.py   Response models
-  db.py        SQLAlchemy session
-  config.py    Settings from the environment
-  headers.py   Response headers
-  ssrf.py      URL and address checks
-  checker.py   httpx probe and run_checks
-alembic/       Schema migrations
-tests/         pytest
-web/           React and TypeScript status page
-docker/        API container entrypoint
+  main.py        FastAPI app, CORS, security headers, GET /health and /config
+  routes.py      Public GET /status, /monitors, /incidents, and checks
+  admin_routes.py Authenticated monitor and incident changes
+  auth.py        POST /auth/login
+  security.py    Argon2id passwords and JWT checks
+  rate_limit.py  In-memory login limiter for this process
+  seed.py        First admin and demo seed
+  demo.py        Published demo account and seeded monitors
+  status.py      Uptime and current state
+  incidents.py   Open and resolve incidents from check streaks
+  models.py      Monitor, Check, Incident, and User tables
+  schemas.py     Response models
+  db.py          SQLAlchemy session
+  config.py      Settings from the environment
+  headers.py     Response headers
+  ssrf.py        URL and address checks
+  checker.py     httpx probe and run_checks
+alembic/         Schema migrations
+tests/           pytest
+web/             React and TypeScript status page and admin login
+docker/          API container entrypoint
 docker-compose.yml
 requirements.lock
+SECURITY.md
 .github/workflows/ci.yml
 ```

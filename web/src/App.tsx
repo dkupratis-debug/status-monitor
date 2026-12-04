@@ -1,6 +1,15 @@
 import { useEffect, useState } from 'react'
-import { fetchIncidents, fetchRecentChecks, fetchStatus } from './api.ts'
-import type { CheckRow, Incident, MonitorState, StatusMonitor } from './types.ts'
+import { Admin } from './Admin.tsx'
+import { fetchConfig, fetchIncidents, fetchRecentChecks, fetchStatus } from './api.ts'
+import { Login } from './Login.tsx'
+import { clearToken, readToken, saveToken } from './session.ts'
+import type {
+  CheckRow,
+  Incident,
+  MonitorState,
+  PublicConfig,
+  StatusMonitor,
+} from './types.ts'
 
 type Overall = 'operational' | 'partial' | 'outage' | 'unknown'
 
@@ -197,6 +206,23 @@ type LoadedPage = {
 export function App() {
   const [page, setPage] = useState<LoadedPage | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [config, setConfig] = useState<PublicConfig | null>(null)
+  const [view, setView] = useState<'status' | 'admin'>('status')
+  const [token, setToken] = useState<string | null>(() => readToken())
+
+  useEffect(() => {
+    const controller = new AbortController()
+    fetchConfig(controller.signal)
+      .then((body) => {
+        if (!controller.signal.aborted && body.demo_mode === true) {
+          setConfig(body)
+        }
+      })
+      .catch(() => undefined)
+    return () => {
+      controller.abort()
+    }
+  }, [])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -275,8 +301,53 @@ export function App() {
         <p className="intro">
           Enabled monitors, their latest check, and uptime from stored results.
         </p>
+        <p className="nav">
+          <button type="button" onClick={() => setView('status')}>
+            Status
+          </button>
+          <button type="button" onClick={() => setView('admin')}>
+            Admin
+          </button>
+          {token === null ? null : (
+            <button
+              type="button"
+              onClick={() => {
+                clearToken()
+                setToken(null)
+                setView('status')
+              }}
+            >
+              Log out
+            </button>
+          )}
+        </p>
       </header>
-      {error !== null ? (
+      {config?.demo_mode ? (
+        <p className="banner demo" role="status">
+          Demo mode. Log in as {config.demo_email} / {config.demo_password}. At most{' '}
+          {config.monitor_cap} monitors. New URLs must match{' '}
+          {config.host_allowlist.length === 0
+            ? 'the host allowlist, which is empty'
+            : config.host_allowlist.join(', ')}
+          . Seeded monitors cannot be deleted or have their URL changed. Enable, disable,
+          rename, and interval changes are still allowed. Running the seed command again
+          restores the demo password and any missing seeded monitors. It does not remove
+          monitors you added.
+        </p>
+      ) : null}
+      {view === 'admin' ? (
+        token === null ? (
+          <Login
+            onSuccess={(next) => {
+              saveToken(next)
+              setToken(next)
+            }}
+          />
+        ) : (
+          <Admin token={token} />
+        )
+      ) : null}
+      {view === 'admin' ? null : error !== null ? (
         <p className="banner error" role="alert">
           {error}
         </p>

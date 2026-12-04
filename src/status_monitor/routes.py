@@ -70,6 +70,7 @@ def _incident_read(incident: Incident, monitor: Monitor) -> IncidentRead:
         host=public_host(monitor.url),
         started_at=incident.started_at,
         resolved_at=incident.resolved_at,
+        notes=incident.notes,
         state="open" if incident.resolved_at is None else "resolved",
     )
 

@@ -62,9 +62,48 @@ h2 {
 
 .banner.unknown,
 .banner.loading,
-.banner.empty {
+.banner.empty,
+.banner.demo {
   background: #e7ecea;
   color: #24312d;
+}
+
+.nav {
+  display: flex;
+  gap: 0.5rem;
+  margin: 1rem 0 0;
+}
+
+.nav button,
+.admin-form button,
+.incidents button {
+  font: inherit;
+  padding: 0.35rem 0.7rem;
+  border: 1px solid #9aada6;
+  border-radius: 6px;
+  background: #fff;
+  color: #1c2430;
+}
+
+.admin-form {
+  display: grid;
+  gap: 0.75rem;
+  max-width: 28rem;
+  margin: 1rem 0 1.5rem;
+}
+
+.admin-form label,
+.incidents label {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.admin-form input,
+.incidents textarea {
+  font: inherit;
+  padding: 0.4rem 0.5rem;
+  border: 1px solid #9aada6;
+  border-radius: 6px;
 }
 
 .cards {

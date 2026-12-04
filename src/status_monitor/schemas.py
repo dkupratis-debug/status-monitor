@@ -20,6 +20,7 @@ class MonitorRead(BaseModel):
     url: str
     enabled: bool
     interval_seconds: int
+    seeded: bool
     created_at: datetime
 
 
@@ -72,6 +73,7 @@ class IncidentRead(BaseModel):
     host: str | None
     started_at: datetime
     resolved_at: datetime | None
+    notes: str | None
     state: Literal["open", "resolved"]
 
 
@@ -82,6 +84,20 @@ class IncidentPage(BaseModel):
     offset: int
     total: int
     incidents: list[IncidentRead]
+
+
+class PublicConfig(BaseModel):
+    """Non-secret settings the browser may show.
+
+    Demo credentials are the published fake account. They are null when
+    demo mode is off. The real admin password is never included.
+    """
+
+    demo_mode: bool
+    demo_email: str | None
+    demo_password: str | None
+    monitor_cap: int | None
+    host_allowlist: list[str]
 
 
 class CheckPage(BaseModel):

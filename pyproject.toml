@@ -13,8 +13,13 @@ license-files = ["LICENSE"]
 authors = [{ name = "David Kupratis" }]
 dependencies = [
     "alembic>=1.14",
+    "argon2-cffi>=23.1",
     "fastapi>=0.115",
     "httpx>=0.28",
+    # FastAPI 0.165 calls the OpenTelemetry 1.45 logger signature.
+    # 1.46 changed it, and then every request fails.
+    "opentelemetry-api>=1.45.3,<1.46",
+    "pyjwt>=2.10",
     "psycopg[binary]>=3.2",
     "pydantic-settings>=2.6",
     "sqlalchemy>=2",

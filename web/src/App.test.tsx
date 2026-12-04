@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 import { App } from './App.tsx'
 import type { CheckPage, IncidentPage, StatusResponse } from './types.ts'
@@ -60,20 +60,27 @@ const checks: CheckPage = {
 
 afterEach(() => {
   cleanup()
+  sessionStorage.clear()
   vi.unstubAllGlobals()
 })
 
 test('shows a loading message before the status arrives', async () => {
-  let resolveStatus: (response: Response) => void = () => {}
-  const pending = new Promise<Response>((resolve) => {
-    resolveStatus = resolve
+  let release: () => void = () => {}
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
   })
-  vi.stubGlobal('fetch', vi.fn(() => pending))
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => {
+      await gate
+      return json({ generated_at: '2026-12-04T16:00:00Z', monitors: [] })
+    }),
+  )
 
   render(<App />)
   expect(screen.getByRole('status')).toHaveTextContent('Loading status')
 
-  resolveStatus(json({ generated_at: '2026-12-04T16:00:00Z', monitors: [] }))
+  release()
   expect(await screen.findByText('No monitors are enabled.')).toBeInTheDocument()
 })
 
@@ -252,6 +259,107 @@ test('shows an empty incident history', async () => {
   render(<App />)
   expect(await screen.findByText('No active incidents.')).toBeInTheDocument()
   expect(screen.getByText('No incidents yet.')).toBeInTheDocument()
+})
+
+test('shows the demo banner and logs in and out', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init?: RequestInit) => {
+      const path = String(url)
+      if (path.endsWith('/config')) {
+        return json({
+          demo_mode: true,
+          demo_email: 'demo@example.com',
+          demo_password: 'demo-password',
+          monitor_cap: 10,
+          host_allowlist: ['example.com'],
+        })
+      }
+      if (path.endsWith('/auth/login')) {
+        const body = JSON.parse(String(init?.body)) as { password: string }
+        if (body.password !== 'demo-password') {
+          return json({ detail: 'Incorrect email or password' }, 401)
+        }
+        return json({
+          access_token: 'token-1',
+          token_type: 'bearer',
+          expires_in: 1800,
+        })
+      }
+      if (path.endsWith('/status')) {
+        return json(operational)
+      }
+      if (path.includes('/incidents')) {
+        return json(noIncidents)
+      }
+      if (path.endsWith('/monitors')) {
+        return json([])
+      }
+      return json(checks)
+    }),
+  )
+
+  render(<App />)
+  expect(await screen.findByText(/demo@example.com/)).toBeInTheDocument()
+  expect(screen.getByText(/demo-password/)).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Admin' }))
+  fireEvent.change(screen.getByLabelText('Email'), {
+    target: { value: 'demo@example.com' },
+  })
+  fireEvent.change(screen.getByLabelText('Password'), {
+    target: { value: 'wrong-password' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Log in' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'Incorrect email or password',
+  )
+  fireEvent.change(screen.getByLabelText('Password'), {
+    target: { value: 'demo-password' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Log in' }))
+  expect(await screen.findByRole('heading', { name: 'Admin' })).toBeInTheDocument()
+  expect(sessionStorage.getItem('status-monitor-token')).toBe('token-1')
+  expect(await screen.findByText('No monitors yet.')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Log out' }))
+  expect(sessionStorage.getItem('status-monitor-token')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Admin' }))
+  expect(screen.getByRole('heading', { name: 'Admin login' })).toBeInTheDocument()
+})
+
+test('shows a fallback when login validation detail is not a string', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      const path = String(url)
+      if (path.endsWith('/auth/login')) {
+        return json(
+          { detail: [{ loc: ['body', 'password'], msg: 'too long', type: 'string_too_long' }] },
+          422,
+        )
+      }
+      if (path.endsWith('/status')) {
+        return json(operational)
+      }
+      if (path.includes('/incidents')) {
+        return json(noIncidents)
+      }
+      return json(checks)
+    }),
+  )
+
+  render(<App />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Admin' }))
+  fireEvent.change(screen.getByLabelText('Email'), {
+    target: { value: 'demo@example.com' },
+  })
+  fireEvent.change(screen.getByLabelText('Password'), {
+    target: { value: 'demo-password' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Log in' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'Incorrect email or password',
+  )
+  expect(screen.getByRole('heading', { name: 'Admin login' })).toBeInTheDocument()
 })
 
 test('keeps monitor status when incident history fails', async () => {
