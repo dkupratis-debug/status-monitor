@@ -1,0 +1,109 @@
+"""Persisted monitors, checks, and incidents.
+
+This milestone creates the tables. No route writes checks or incidents, and
+no route creates a monitor. Later milestones fill these rows.
+"""
+
+from datetime import datetime
+
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    func,
+    text,
+    true,
+)
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class Monitor(Base):
+    """One URL the monitor will check, once that checker exists."""
+
+    __tablename__ = "monitors"
+    __table_args__ = (
+        CheckConstraint(
+            "interval_seconds > 0",
+            name="ck_monitors_interval_seconds_positive",
+        ),
+        CheckConstraint("length(name) > 0", name="ck_monitors_name_not_blank"),
+        CheckConstraint("length(url) > 0", name="ck_monitors_url_not_blank"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(200))
+    url: Mapped[str] = mapped_column(String(2048))
+    enabled: Mapped[bool] = mapped_column(
+        Boolean,
+        default=True,
+        server_default=true(),
+    )
+    interval_seconds: Mapped[int] = mapped_column(
+        Integer,
+        default=300,
+        server_default=text("300"),
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+    )
+
+
+class Check(Base):
+    """One probe of a monitor. The checker that inserts these is later."""
+
+    __tablename__ = "checks"
+    __table_args__ = (
+        CheckConstraint(
+            "latency_ms IS NULL OR latency_ms >= 0",
+            name="ck_checks_latency_ms_non_negative",
+        ),
+        Index("ix_checks_monitor_id_checked_at", "monitor_id", "checked_at"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    monitor_id: Mapped[int] = mapped_column(
+        ForeignKey("monitors.id", name="fk_checks_monitor_id", ondelete="CASCADE"),
+    )
+    checked_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+    )
+    ok: Mapped[bool] = mapped_column(Boolean)
+    status_code: Mapped[int | None] = mapped_column(Integer, default=None)
+    latency_ms: Mapped[int | None] = mapped_column(Integer, default=None)
+    error: Mapped[str | None] = mapped_column(Text, default=None)
+
+
+class Incident(Base):
+    """A stretch of failure for one monitor. Opening and resolving come later."""
+
+    __tablename__ = "incidents"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    monitor_id: Mapped[int] = mapped_column(
+        ForeignKey(
+            "monitors.id",
+            name="fk_incidents_monitor_id",
+            ondelete="CASCADE",
+        ),
+        index=True,
+    )
+    started_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+    )
+    resolved_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        default=None,
+    )
+    last_error: Mapped[str | None] = mapped_column(Text, default=None)
