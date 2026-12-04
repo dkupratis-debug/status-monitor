@@ -4,10 +4,11 @@ from datetime import UTC, datetime
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
+from sqlalchemy.orm import Session
 
 from status_monitor.config import demo_mode, get_monitor_host_allowlist
-from status_monitor.demo import DEMO_MONITOR_CAP
+from status_monitor.demo import DEMO_CAP_LOCK_KEY, DEMO_MONITOR_CAP
 from status_monitor.models import Incident, Monitor
 from status_monitor.schemas import IncidentRead, MonitorRead
 from status_monitor.security import CurrentAdmin, DbSession
@@ -61,6 +62,25 @@ def _check_url(url: str) -> None:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+def reserve_demo_slot(session: Session) -> None:
+    """Hold the demo cap lock, then reject the create when the table is full.
+
+    The lock lasts until this transaction ends. A second create waits and
+    then counts the row the first one committed, so parallel requests cannot
+    all pass a count that is still under the cap.
+    """
+    session.execute(
+        text("SELECT pg_advisory_xact_lock(:key)"),
+        {"key": DEMO_CAP_LOCK_KEY},
+    )
+    count = session.scalar(select(func.count()).select_from(Monitor)) or 0
+    if count >= DEMO_MONITOR_CAP:
+        raise HTTPException(
+            status_code=403,
+            detail=f"DEMO_MODE holds at most {DEMO_MONITOR_CAP} monitors",
+        )
+
+
 def _incident_read(incident: Incident, monitor: Monitor) -> IncidentRead:
     return IncidentRead(
         id=incident.id,
@@ -81,14 +101,9 @@ def create_monitor(
     session: DbSession,
 ) -> Monitor:
     """Create a monitor after the SSRF checks accept its URL."""
-    if demo_mode():
-        count = session.scalar(select(func.count()).select_from(Monitor)) or 0
-        if count >= DEMO_MONITOR_CAP:
-            raise HTTPException(
-                status_code=403,
-                detail=f"DEMO_MODE holds at most {DEMO_MONITOR_CAP} monitors",
-            )
     _check_url(body.url)
+    if demo_mode():
+        reserve_demo_slot(session)
     monitor = Monitor(
         name=body.name,
         url=body.url,

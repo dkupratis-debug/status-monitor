@@ -326,6 +326,42 @@ test('shows the demo banner and logs in and out', async () => {
   expect(screen.getByRole('heading', { name: 'Admin login' })).toBeInTheDocument()
 })
 
+test('shows a fallback when login validation detail is not a string', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      const path = String(url)
+      if (path.endsWith('/auth/login')) {
+        return json(
+          { detail: [{ loc: ['body', 'password'], msg: 'too long', type: 'string_too_long' }] },
+          422,
+        )
+      }
+      if (path.endsWith('/status')) {
+        return json(operational)
+      }
+      if (path.includes('/incidents')) {
+        return json(noIncidents)
+      }
+      return json(checks)
+    }),
+  )
+
+  render(<App />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Admin' }))
+  fireEvent.change(screen.getByLabelText('Email'), {
+    target: { value: 'demo@example.com' },
+  })
+  fireEvent.change(screen.getByLabelText('Password'), {
+    target: { value: 'demo-password' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Log in' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'Incorrect email or password',
+  )
+  expect(screen.getByRole('heading', { name: 'Admin login' })).toBeInTheDocument()
+})
+
 test('keeps monitor status when incident history fails', async () => {
   vi.stubGlobal(
     'fetch',

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { apiUrl } from './api.ts'
+import { messageFromDetail } from './errors.ts'
 import type { Incident, IncidentPage } from './types.ts'
 
 type StoredMonitor = {
@@ -213,6 +214,6 @@ function authHeaders(token: string): HeadersInit {
 }
 
 async function errorDetail(response: Response, fallback: string): Promise<string> {
-  const body = (await response.json().catch(() => null)) as { detail?: string } | null
-  return body?.detail ?? fallback
+  const body: unknown = await response.json().catch(() => null)
+  return messageFromDetail(body, fallback)
 }

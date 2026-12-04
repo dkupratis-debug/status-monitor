@@ -31,7 +31,7 @@ Monitor URLs are checked in `status_monitor.ssrf` before a row is created or its
 - The demo account is `demo@example.com` / `demo-password`. Those values are fake, documented, and returned by `GET /config`. Anyone can log in.
 - Seeded monitors are `https://example.com/` and `https://example.org/`. Demo mode refuses to delete them or change their URL. Enable, disable, rename, and interval changes are allowed.
 - New monitor URLs must pass the SSRF checks and match `MONITOR_HOST_ALLOWLIST`. If the allowlist is unset, creating or changing a URL is rejected.
-- The process holds at most 10 monitors, including the seeded ones and disabled rows.
+- The process holds at most 10 monitors, including the seeded ones and disabled rows. A demo create takes a transaction advisory lock, recounts, and inserts before releasing it, so parallel requests cannot all pass the same count.
 - `python -m status_monitor.seed` resets the demo password to the documented value and recreates a missing seeded monitor. It does not delete monitors someone added.
 
 Do not set `DEMO_MODE` on a service that stores anything you need to keep private. A real admin password, if also configured, is not published. The demo password is.

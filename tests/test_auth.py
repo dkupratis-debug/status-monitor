@@ -6,11 +6,18 @@ from datetime import UTC, datetime, timedelta
 import jwt
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import select, text
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
+from status_monitor.admin_routes import reserve_demo_slot
 from status_monitor.config import get_secret_key
-from status_monitor.demo import DEMO_EMAIL, DEMO_MONITOR_CAP, DEMO_PASSWORD
+from status_monitor.demo import (
+    DEMO_CAP_LOCK_KEY,
+    DEMO_EMAIL,
+    DEMO_MONITOR_CAP,
+    DEMO_PASSWORD,
+)
 from status_monitor.main import app
 from status_monitor.models import Incident, Monitor, User
 from status_monitor.security import hash_password, verify_password
@@ -82,6 +89,25 @@ def test_login_success_and_same_error_for_bad_credentials(
     assert wrong.status_code == 401
     assert unknown.json()["detail"] == wrong.json()["detail"]
     assert unknown.json()["detail"] == "Incorrect email or password"
+
+
+@pytest.mark.uses_database
+def test_unknown_email_still_runs_password_verification(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[str | None] = []
+
+    def spy(password: str, hashed: str | None) -> bool:
+        seen.append(hashed)
+        return verify_password(password, hashed)
+
+    monkeypatch.setattr("status_monitor.auth.verify_password", spy)
+    response = client.post(
+        "/auth/login",
+        json={"email": "missing@example.com", "password": "whatever-password"},
+    )
+    assert response.status_code == 401
+    assert seen == [None]
 
 
 @pytest.mark.uses_database
@@ -326,6 +352,22 @@ def test_seed_keeps_an_existing_admin_and_resets_the_demo_password(
     assert owner.hashed_password == owner_hash
     assert verify_password(DEMO_PASSWORD, demo.hashed_password) is True
     assert len(monitors) == 2
+
+
+@pytest.mark.uses_database
+def test_demo_cap_lock_blocks_a_second_create(engine: object) -> None:
+    from sqlalchemy.engine import Engine
+
+    assert isinstance(engine, Engine)
+    with Session(engine) as first:
+        first.execute(
+            text("SELECT pg_advisory_xact_lock(:key)"),
+            {"key": DEMO_CAP_LOCK_KEY},
+        )
+        with Session(engine) as second:
+            second.execute(text("SET lock_timeout = '300ms'"))
+            with pytest.raises(OperationalError):
+                reserve_demo_slot(second)
 
 
 def test_config_hides_demo_credentials_when_demo_mode_is_off(

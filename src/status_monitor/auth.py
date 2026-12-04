@@ -51,7 +51,9 @@ def login(
     email = body.email.strip().lower()
     user = session.scalar(select(User).where(User.email == email))
     hashed = user.hashed_password if user is not None else None
-    if user is None or not verify_password(body.password, hashed):
+    # Always verify. `or` would skip the placeholder check for an unknown email.
+    password_ok = verify_password(body.password, hashed)
+    if user is None or not password_ok:
         raise HTTPException(status_code=401, detail="Incorrect email or password")
     return TokenResponse(
         access_token=create_access_token(user.email),

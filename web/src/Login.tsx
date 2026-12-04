@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { apiUrl } from './api.ts'
+import { messageFromDetail } from './errors.ts'
 
 export function Login({
   onSuccess,
@@ -19,8 +20,8 @@ export function Login({
       body: JSON.stringify({ email, password }),
     })
     if (!response.ok) {
-      const body = (await response.json().catch(() => null)) as { detail?: string } | null
-      setError(body?.detail ?? 'Incorrect email or password')
+      const body: unknown = await response.json().catch(() => null)
+      setError(messageFromDetail(body, 'Incorrect email or password'))
       return
     }
     const token = (await response.json()) as { access_token: string }
