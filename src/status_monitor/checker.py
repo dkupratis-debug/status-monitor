@@ -15,13 +15,18 @@ connection to a proxy that would resolve the name itself.
 
 import time
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from urllib.parse import urljoin
 
 import httpx
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from status_monitor.config import get_monitor_host_allowlist
+from status_monitor.config import (
+    get_incident_failure_threshold,
+    get_monitor_host_allowlist,
+)
+from status_monitor.incidents import record_check_outcome
 from status_monitor.models import Check, Monitor
 from status_monitor.ssrf import (
     Resolver,
@@ -193,11 +198,13 @@ def run_checks(
     """Probe every enabled monitor and commit one Check per probe.
 
     Disabled monitors are left alone. ``interval_seconds`` is not read.
-    The probes are committed together. A rejected URL or a timeout is a
-    failed Check, not an exception. The returned rows stay readable after
-    this function returns.
+    After each probe, an incident is opened or resolved from the failure
+    streak. The probes are committed together. A rejected URL or a timeout
+    is a failed Check, not an exception. The returned rows stay readable
+    after this function returns.
     """
     hosts = _allowlist(allowlist)
+    threshold = get_incident_failure_threshold()
     monitors = session.scalars(
         select(Monitor).where(Monitor.enabled.is_(True)).order_by(Monitor.id)
     ).all()
@@ -213,12 +220,15 @@ def run_checks(
         )
         check = Check(
             monitor_id=monitor.id,
+            checked_at=datetime.now(UTC),
             ok=result.ok,
             status_code=result.status_code,
             latency_ms=result.latency_ms,
             error=result.error,
         )
         session.add(check)
+        session.flush()
+        record_check_outcome(session, check, threshold=threshold)
         saved.append(check)
     if saved:
         session.commit()

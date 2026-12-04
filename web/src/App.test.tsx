@@ -1,7 +1,7 @@
 import { cleanup, render, screen } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 import { App } from './App.tsx'
-import type { CheckPage, StatusResponse } from './types.ts'
+import type { CheckPage, IncidentPage, StatusResponse } from './types.ts'
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -21,8 +21,16 @@ const operational: StatusResponse = {
       latency_ms: 42,
       uptime_24h: 99.5,
       uptime_7d: 98.0,
+      open_incident: null,
     },
   ],
+}
+
+const noIncidents: IncidentPage = {
+  limit: 20,
+  offset: 0,
+  total: 0,
+  incidents: [],
 }
 
 const checks: CheckPage = {
@@ -93,8 +101,12 @@ test('shows operational status, host, uptime, and recent checks', async () => {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string) => {
-      if (String(url).endsWith('/status')) {
+      const path = String(url)
+      if (path.endsWith('/status')) {
         return json(operational)
+      }
+      if (path.includes('/incidents')) {
+        return json(noIncidents)
       }
       return json(checks)
     }),
@@ -126,14 +138,19 @@ test('shows a partial outage and missing uptime as no data', async () => {
         latency_ms: null,
         uptime_24h: null,
         uptime_7d: null,
+        open_incident: null,
       },
     ],
   }
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string) => {
-      if (String(url).endsWith('/status')) {
+      const path = String(url)
+      if (path.endsWith('/status')) {
         return json(body)
+      }
+      if (path.includes('/incidents')) {
+        return json(noIncidents)
       }
       return json({ ...checks, monitor_id: 2, total: 0, checks: [] })
     }),
@@ -144,4 +161,115 @@ test('shows a partial outage and missing uptime as no data', async () => {
   expect(screen.getByText('Down')).toBeInTheDocument()
   expect(screen.getAllByText('No data').length).toBeGreaterThan(0)
   expect(screen.getAllByText('No recent checks.').length).toBeGreaterThan(0)
+})
+
+test('shows active and recent incidents', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      const path = String(url)
+      if (path.endsWith('/status')) {
+        return json({
+          ...operational,
+          monitors: [
+            {
+              ...operational.monitors[0],
+              state: 'down',
+              open_incident: { id: 7, started_at: '2026-12-04T14:00:00Z' },
+            },
+          ],
+        })
+      }
+      if (path.includes('state=open')) {
+        return json({
+          ...noIncidents,
+          total: 1,
+          incidents: [
+            {
+              id: 7,
+              monitor_id: 1,
+              monitor_name: 'API',
+              host: 'api.example.com',
+              started_at: '2026-12-04T14:00:00Z',
+              resolved_at: null,
+              state: 'open',
+            },
+          ],
+        })
+      }
+      if (path.includes('/incidents')) {
+        return json({
+          ...noIncidents,
+          total: 2,
+          incidents: [
+            {
+              id: 7,
+              monitor_id: 1,
+              monitor_name: 'API',
+              host: 'api.example.com',
+              started_at: '2026-12-04T14:00:00Z',
+              resolved_at: null,
+              state: 'open',
+            },
+            {
+              id: 3,
+              monitor_id: 1,
+              monitor_name: 'API',
+              host: 'api.example.com',
+              started_at: '2026-12-04T10:00:00Z',
+              resolved_at: '2026-12-04T12:00:00Z',
+              state: 'resolved',
+            },
+          ],
+        })
+      }
+      return json(checks)
+    }),
+  )
+
+  render(<App />)
+  expect(await screen.findByRole('heading', { name: 'Active incidents' })).toBeInTheDocument()
+  expect(screen.getAllByText(/Ongoing/).length).toBeGreaterThan(0)
+  expect(screen.getByText(/Duration 2 hours/)).toBeInTheDocument()
+  expect(screen.getByText(/Incident open since/)).toBeInTheDocument()
+})
+
+test('shows an empty incident history', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      const path = String(url)
+      if (path.endsWith('/status')) {
+        return json(operational)
+      }
+      if (path.includes('/incidents')) {
+        return json(noIncidents)
+      }
+      return json({ ...checks, total: 0, checks: [] })
+    }),
+  )
+
+  render(<App />)
+  expect(await screen.findByText('No active incidents.')).toBeInTheDocument()
+  expect(screen.getByText('No incidents yet.')).toBeInTheDocument()
+})
+
+test('keeps monitor status when incident history fails', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      const path = String(url)
+      if (path.endsWith('/status')) {
+        return json(operational)
+      }
+      if (path.includes('/incidents')) {
+        return json({ detail: 'nope' }, 500)
+      }
+      return json(checks)
+    }),
+  )
+
+  render(<App />)
+  expect(await screen.findByText('All systems operational')).toBeInTheDocument()
+  expect(screen.getByRole('alert')).toHaveTextContent('Incident history could not load.')
 })

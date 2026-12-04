@@ -5,22 +5,25 @@ does not expose those methods.
 """
 
 from datetime import UTC, datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from status_monitor.db import get_session
-from status_monitor.models import Check, Monitor
+from status_monitor.models import Check, Incident, Monitor
 from status_monitor.schemas import (
     CheckPage,
     CheckRead,
+    IncidentPage,
+    IncidentRead,
     MonitorRead,
+    OpenIncidentRead,
     StatusMonitorRead,
     StatusRead,
 )
-from status_monitor.status import list_status
+from status_monitor.status import list_status, public_host
 
 router = APIRouter(tags=["monitors"])
 
@@ -45,10 +48,63 @@ def read_status(session: DbSession) -> StatusRead:
             latency_ms=item.latency_ms,
             uptime_24h=item.uptime_24h,
             uptime_7d=item.uptime_7d,
+            open_incident=(
+                None
+                if item.open_incident is None
+                else OpenIncidentRead(
+                    id=item.open_incident.id,
+                    started_at=item.open_incident.started_at,
+                )
+            ),
         )
         for item in list_status(session, now=generated_at)
     ]
     return StatusRead(generated_at=generated_at, monitors=monitors)
+
+
+def _incident_read(incident: Incident, monitor: Monitor) -> IncidentRead:
+    return IncidentRead(
+        id=incident.id,
+        monitor_id=incident.monitor_id,
+        monitor_name=monitor.name,
+        host=public_host(monitor.url),
+        started_at=incident.started_at,
+        resolved_at=incident.resolved_at,
+        state="open" if incident.resolved_at is None else "resolved",
+    )
+
+
+@router.get("/incidents", response_model=IncidentPage)
+def list_incidents(
+    session: DbSession,
+    state: Annotated[Literal["open", "resolved"] | None, Query()] = None,
+    limit: Annotated[int, Query(ge=1, le=_CHECK_PAGE_MAX)] = _CHECK_PAGE_DEFAULT,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> IncidentPage:
+    """Return incidents, newest first.
+
+    The stored error text is not included.
+    """
+    filters = []
+    if state == "open":
+        filters.append(Incident.resolved_at.is_(None))
+    elif state == "resolved":
+        filters.append(Incident.resolved_at.is_not(None))
+    total = session.scalar(select(func.count()).select_from(Incident).where(*filters))
+    rows = session.execute(
+        select(Incident, Monitor)
+        .join(Monitor, Monitor.id == Incident.monitor_id)
+        .where(*filters)
+        .order_by(Incident.started_at.desc(), Incident.id.desc())
+        .limit(limit)
+        .offset(offset)
+    ).all()
+    return IncidentPage(
+        limit=limit,
+        offset=offset,
+        total=int(total or 0),
+        incidents=[_incident_read(incident, monitor) for incident, monitor in rows],
+    )
 
 
 @router.get("/monitors", response_model=list[MonitorRead])

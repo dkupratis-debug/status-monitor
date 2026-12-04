@@ -11,6 +11,7 @@ services:
       SECRET_KEY: ${SECRET_KEY:-dev-only-change-me-not-a-real-secret}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}
       MONITOR_HOST_ALLOWLIST: ${MONITOR_HOST_ALLOWLIST:-}
+      INCIDENT_FAILURE_THRESHOLD: ${INCIDENT_FAILURE_THRESHOLD:-2}
     command: ["/app/docker-entrypoint.sh"]
     depends_on:
       db:

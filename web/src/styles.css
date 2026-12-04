@@ -138,6 +138,24 @@ dd {
   font-variant-numeric: tabular-nums;
 }
 
+.incidents {
+  margin: 0 0 1.5rem;
+  padding: 0;
+  list-style: none;
+}
+
+.incidents li {
+  background: #fff;
+  border: 1px solid #d7e0dc;
+  border-radius: 8px;
+  margin: 0.5rem 0;
+  padding: 0.75rem 1rem;
+}
+
+.incidents p {
+  margin: 0.15rem 0;
+}
+
 .history-block {
   margin-top: 1rem;
 }
