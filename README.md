@@ -1,15 +1,16 @@
 # status-monitor
 
 [![CI](https://github.com/dkupratis-debug/status-monitor/actions/workflows/ci.yml/badge.svg)](https://github.com/dkupratis-debug/status-monitor/actions/workflows/ci.yml)
+[![Scheduled checks](https://github.com/dkupratis-debug/status-monitor/actions/workflows/run-checks.yml/badge.svg)](https://github.com/dkupratis-debug/status-monitor/actions/workflows/run-checks.yml)
 [![License: MIT](https://img.shields.io/github/license/dkupratis-debug/status-monitor)](LICENSE)
 
 A small uptime monitor and public status page. It stores monitors, check results, and incidents in PostgreSQL, probes each enabled URL on a schedule, and shows the result in a browser. It is a portfolio project: one API, one database, and a static page. There is no multi-tenant product and no claimed user base.
 
-The page and the API are not deployed from this repository by itself. The placeholders below are the URLs to fill in after Neon, Render, and GitHub Pages exist.
+**Live demo:** [https://dkupratis-debug.github.io/status-monitor/](https://dkupratis-debug.github.io/status-monitor/). Log in as `demo@example.com` / `demo-password`. The free backend may take about a minute to wake.
 
-- Status page: `https://<pages-host>/status-monitor/`
-- API: `https://<service>.onrender.com`
-- API docs: `https://<service>.onrender.com/docs`
+- Status page: https://dkupratis-debug.github.io/status-monitor/
+- API: https://status-monitor-afzd.onrender.com
+- API docs: https://status-monitor-afzd.onrender.com/docs
 
 ## Demo login
 
