@@ -3,24 +3,47 @@
 [![CI](https://github.com/dkupratis-debug/status-monitor/actions/workflows/ci.yml/badge.svg)](https://github.com/dkupratis-debug/status-monitor/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/github/license/dkupratis-debug/status-monitor)](LICENSE)
 
-A small status page and uptime monitor. The API stores monitors, check results, and incidents in PostgreSQL. Later milestones serve a public page and run the checks.
+A small status page and uptime monitor. The API stores monitors, check results, and incidents in PostgreSQL. Later milestones serve a public page and schedule the checks.
 
-**Status: in progress.** This repository has the API skeleton. It does not run checks, serve a page, authenticate callers, or schedule work.
+**Status: in progress.** The library can probe an enabled monitor and store the result. It does not serve a status page, open incidents, authenticate callers, or run on a schedule. No HTTP route starts a check.
 
 ## What works now
 
 - `GET /health` reports that the process is up. It does not touch the database.
 - `GET /monitors` lists every monitor, newest first. The list is empty until rows exist. No route creates or updates a monitor.
-- Alembic creates `monitors`, `checks`, and `incidents`. Nothing in this process writes a check or an incident.
+- Alembic creates `monitors`, `checks`, and `incidents`. `run_checks` inserts a Check for each enabled monitor. Nothing writes an incident.
 - `SECRET_KEY` is required. Outside `APP_ENV=dev` and `APP_ENV=test`, a published placeholder or a key shorter than 32 characters stops the process. This milestone does not sign tokens with that key.
 - `DATABASE_URL` may use a `postgresql://` or `postgres://` scheme. The app rewrites it to the psycopg 3 driver and leaves query parameters such as `sslmode` in place.
 
 `GET /monitors` is not authenticated. Do not expose this process on a shared network. Authentication is a later milestone.
 
+## Checks
+
+`status_monitor.checker.run_checks` GETs each enabled monitor with httpx and commits one `checks` row: `ok`, `status_code`, `latency_ms`, and `error`. A final status from 200 through 299 is `ok`. Anything else is a failed check, including a rejected URL. `interval_seconds` is stored and not applied. Disabled monitors are skipped. The API process does not call this function.
+
+Only `http` and `https` are requested. Userinfo in the URL is rejected. DNS is resolved first, and the host is rejected when any returned address is loopback, private, link-local, multicast, reserved, unspecified, the shared range `100.64.0.0/10`, or a cloud metadata address (`169.254.169.254`, `fd00:ec2::254`). IPv4-mapped IPv6 is judged as the embedded IPv4 address. Automatic redirects are off. The checker follows at most five redirects itself and runs the same checks on every hop.
+
+The TCP connection uses an address from that lookup, not a second resolution of the name. The Host header stays the original host. HTTPS also sets `sni_hostname` to that host, which httpcore uses as the TLS server name, and certificate verification stays on. `HTTP_PROXY` and `HTTPS_PROXY` are ignored so a proxy cannot resolve the name instead. An HTTPS check of a bare IP fails unless the certificate matches that IP.
+
+`MONITOR_HOST_ALLOWLIST` is optional. Unset or empty does not add a host restriction. A comma-separated list allows only those exact hosts, compared without case or a trailing dot. It is not a suffix list. `*` is rejected.
+
+After a monitor row exists, a local interpreter can run the checks. This contacts the URL.
+
+```bash
+python - <<'PY'
+from status_monitor.checker import run_checks
+from status_monitor.db import get_session_factory
+
+with get_session_factory()() as session:
+    for row in run_checks(session):
+        print(row.monitor_id, row.ok, row.status_code, row.latency_ms, row.error)
+PY
+```
+
 ## Planned milestones
 
-1. Scaffold, models, Alembic, health check, and CI. This is the current milestone.
-2. HTTP checker with httpx, plus SSRF protection: resolve DNS, then refuse loopback, private, link-local, and metadata addresses, refuse redirects to those addresses, and honor a host allowlist.
+1. Scaffold, models, Alembic, health check, and CI. Done.
+2. HTTP checker with httpx and SSRF protection. This is the current milestone. The checker and the guards above are in the library. No route or schedule calls them yet.
 3. Public status page in `web/` (React, TypeScript, and Vite) with latency history.
 4. Open an incident after consecutive failures, and resolve it when checks succeed again.
 5. Admin authentication with JWT (HS256) and Argon2id passwords. `DEMO_MODE` blocks creating and updating monitors.
@@ -96,6 +119,8 @@ src/status_monitor/
   db.py        SQLAlchemy session
   config.py    Settings from the environment
   headers.py   Response headers
+  ssrf.py      URL and address checks
+  checker.py   httpx probe and run_checks
 alembic/       Schema migrations
 tests/         pytest
 docker/        API container entrypoint

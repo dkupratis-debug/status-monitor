@@ -1,0 +1,227 @@
+"""Probe monitor URLs and store one Check row per enabled monitor.
+
+Nothing in the HTTP application calls :func:`run_checks`. A later milestone
+schedules it. ``interval_seconds`` is stored and not applied here.
+
+Each hop is checked by :mod:`status_monitor.ssrf`, then requested with httpx.
+Automatic redirects stay off. The request URL host is the address that
+already passed the check, so the connection is not resolved a second time.
+The Host header, and for HTTPS the TLS name (``sni_hostname``), stay the
+original host. httpcore connects to the URL host and uses ``sni_hostname``
+as the TLS server name when it is set. Certificate verification stays on.
+``trust_env`` is off, so ``HTTP_PROXY`` and ``HTTPS_PROXY`` cannot move the
+connection to a proxy that would resolve the name itself.
+"""
+
+import time
+from dataclasses import dataclass
+from urllib.parse import urljoin
+
+import httpx
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from status_monitor.config import get_monitor_host_allowlist
+from status_monitor.models import Check, Monitor
+from status_monitor.ssrf import (
+    Resolver,
+    URLRejected,
+    resolve_host,
+    validate_url,
+)
+
+CHECK_TIMEOUT_SECONDS = 5.0
+MAX_REDIRECTS = 5
+_REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
+_ERROR_LIMIT = 500
+
+
+class _DefaultAllowlist:
+    """Sentinel: read ``MONITOR_HOST_ALLOWLIST`` at call time."""
+
+
+_DEFAULT_ALLOWLIST = _DefaultAllowlist()
+
+
+class _SharedTransport(httpx.BaseTransport):
+    """Keep a caller-supplied transport open after each Client closes."""
+
+    def __init__(self, inner: httpx.BaseTransport) -> None:
+        self._inner = inner
+
+    def handle_request(self, request: httpx.Request) -> httpx.Response:
+        return self._inner.handle_request(request)
+
+    def close(self) -> None:
+        return None
+
+
+@dataclass(frozen=True)
+class ProbeResult:
+    """Outcome of one URL probe, before it is stored."""
+
+    ok: bool
+    status_code: int | None
+    latency_ms: int
+    error: str | None
+
+
+def _clip(message: str) -> str:
+    if len(message) <= _ERROR_LIMIT:
+        return message
+    return message[:_ERROR_LIMIT]
+
+
+def _latency_ms(started: float) -> int:
+    return max(0, int((time.monotonic() - started) * 1000))
+
+
+def _failure(
+    started: float,
+    message: str,
+    status_code: int | None = None,
+) -> ProbeResult:
+    return ProbeResult(
+        ok=False,
+        status_code=status_code,
+        latency_ms=_latency_ms(started),
+        error=_clip(message),
+    )
+
+
+def _allowlist(
+    allowlist: frozenset[str] | None | _DefaultAllowlist,
+) -> frozenset[str] | None:
+    if isinstance(allowlist, _DefaultAllowlist):
+        return get_monitor_host_allowlist()
+    return allowlist
+
+
+def probe_url(
+    url: str,
+    *,
+    resolver: Resolver = resolve_host,
+    transport: httpx.BaseTransport | None = None,
+    allowlist: frozenset[str] | None | _DefaultAllowlist = _DEFAULT_ALLOWLIST,
+    timeout: float = CHECK_TIMEOUT_SECONDS,
+    max_redirects: int = MAX_REDIRECTS,
+) -> ProbeResult:
+    """GET ``url``, following a few redirects and re-checking every hop.
+
+    ``resolver`` and ``transport`` exist so tests can avoid the network.
+    The default resolver uses the system DNS. The default transport is httpx
+    with proxy environment variables ignored.
+    """
+    hosts = _allowlist(allowlist)
+    started = time.monotonic()
+    deadline = started + timeout
+    current = url.strip()
+    client_transport: httpx.BaseTransport
+    if transport is None:
+        client_transport = httpx.HTTPTransport(retries=0, trust_env=False)
+    else:
+        client_transport = _SharedTransport(transport)
+    try:
+        with httpx.Client(
+            transport=client_transport,
+            follow_redirects=False,
+            trust_env=False,
+            timeout=httpx.Timeout(timeout),
+        ) as client:
+            followed = 0
+            while True:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return _failure(started, "timed out")
+                try:
+                    resolved = validate_url(
+                        current,
+                        resolver=resolver,
+                        allowlist=hosts,
+                    )
+                except URLRejected as exc:
+                    return _failure(started, str(exc))
+                extensions: dict[str, str] = {}
+                if resolved.sni_hostname is not None:
+                    extensions["sni_hostname"] = resolved.sni_hostname
+                try:
+                    response = client.get(
+                        resolved.pinned_url,
+                        headers={"Host": resolved.host_header},
+                        extensions=extensions or None,
+                        timeout=httpx.Timeout(remaining),
+                    )
+                except httpx.TimeoutException:
+                    return _failure(started, "timed out")
+                except httpx.TransportError as exc:
+                    return _failure(
+                        started,
+                        f"connection failed: {type(exc).__name__}",
+                    )
+                status = response.status_code
+                if status not in _REDIRECT_STATUSES:
+                    if 200 <= status <= 299:
+                        return ProbeResult(
+                            ok=True,
+                            status_code=status,
+                            latency_ms=_latency_ms(started),
+                            error=None,
+                        )
+                    return _failure(started, f"HTTP {status}", status)
+                if followed >= max_redirects:
+                    return _failure(started, "too many redirects", status)
+                location = response.headers.get("location")
+                if location is None or location.strip() == "":
+                    return _failure(started, "redirect is missing a location", status)
+                followed += 1
+                current = urljoin(resolved.logical_url, location.strip())
+    except httpx.TimeoutException:
+        return _failure(started, "timed out")
+    except httpx.TransportError as exc:
+        return _failure(started, f"connection failed: {type(exc).__name__}")
+
+
+def run_checks(
+    session: Session,
+    *,
+    resolver: Resolver = resolve_host,
+    transport: httpx.BaseTransport | None = None,
+    allowlist: frozenset[str] | None | _DefaultAllowlist = _DEFAULT_ALLOWLIST,
+    timeout: float = CHECK_TIMEOUT_SECONDS,
+    max_redirects: int = MAX_REDIRECTS,
+) -> list[Check]:
+    """Probe every enabled monitor and commit one Check per probe.
+
+    Disabled monitors are left alone. ``interval_seconds`` is not read.
+    The probes are committed together. A rejected URL or a timeout is a
+    failed Check, not an exception. The returned rows stay readable after
+    this function returns.
+    """
+    hosts = _allowlist(allowlist)
+    monitors = session.scalars(
+        select(Monitor).where(Monitor.enabled.is_(True)).order_by(Monitor.id)
+    ).all()
+    saved: list[Check] = []
+    for monitor in monitors:
+        result = probe_url(
+            monitor.url,
+            resolver=resolver,
+            transport=transport,
+            allowlist=hosts,
+            timeout=timeout,
+            max_redirects=max_redirects,
+        )
+        check = Check(
+            monitor_id=monitor.id,
+            ok=result.ok,
+            status_code=result.status_code,
+            latency_ms=result.latency_ms,
+            error=result.error,
+        )
+        session.add(check)
+        saved.append(check)
+    if saved:
+        session.commit()
+        for check in saved:
+            session.refresh(check)
+    return saved
