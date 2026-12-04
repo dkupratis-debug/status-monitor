@@ -1,4 +1,4 @@
-import type { CheckPage, IncidentPage, StatusResponse } from './types.ts'
+import type { CheckPage, IncidentPage, PublicConfig, StatusResponse } from './types.ts'
 
 const DEFAULT_API_BASE_URL = 'http://127.0.0.1:8000'
 
@@ -18,6 +18,10 @@ async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
     throw new Error(`Request failed (${response.status})`)
   }
   return (await response.json()) as T
+}
+
+export function fetchConfig(signal?: AbortSignal): Promise<PublicConfig> {
+  return getJson<PublicConfig>('/config', signal)
 }
 
 export function fetchStatus(signal?: AbortSignal): Promise<StatusResponse> {

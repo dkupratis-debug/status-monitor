@@ -51,20 +51,22 @@ def _restore_database_url(previous: str | None) -> None:
         os.environ["DATABASE_URL"] = previous
 
 
-def test_migration_creates_the_three_tables(engine: Engine) -> None:
+def test_migration_creates_the_tables(engine: Engine) -> None:
     inspector = inspect(engine)
     tables = set(inspector.get_table_names())
-    assert {"monitors", "checks", "incidents"} <= tables
+    assert {"monitors", "checks", "incidents", "users"} <= tables
 
     monitors = {column["name"] for column in inspector.get_columns("monitors")}
     checks = {column["name"] for column in inspector.get_columns("checks")}
     incidents = {column["name"] for column in inspector.get_columns("incidents")}
+    users = {column["name"] for column in inspector.get_columns("users")}
     assert monitors == {
         "id",
         "name",
         "url",
         "enabled",
         "interval_seconds",
+        "seeded",
         "created_at",
     }
     assert checks == {
@@ -82,7 +84,9 @@ def test_migration_creates_the_three_tables(engine: Engine) -> None:
         "started_at",
         "resolved_at",
         "last_error",
+        "notes",
     }
+    assert users == {"id", "email", "hashed_password", "created_at"}
 
 
 def test_models_match_the_migration(engine: Engine) -> None:
@@ -143,8 +147,10 @@ def test_list_monitors_returns_rows_newest_first(
         "url",
         "enabled",
         "interval_seconds",
+        "seeded",
         "created_at",
     }
+    assert body[0]["seeded"] is False
     assert body[0]["url"] == "https://example.com/newer"
     assert body[0]["enabled"] is True
     assert body[0]["interval_seconds"] == 300
@@ -153,13 +159,13 @@ def test_list_monitors_returns_rows_newest_first(
     assert body[1]["created_at"] < body[0]["created_at"]
 
 
-def test_post_monitors_is_not_a_route(client: TestClient, engine: Engine) -> None:
+def test_post_monitors_requires_a_token(client: TestClient, engine: Engine) -> None:
     response = client.post(
         "/monitors",
         json={"name": "API", "url": "https://example.com/health"},
     )
 
-    assert response.status_code == 405
+    assert response.status_code == 401
     with Session(engine) as session:
         count = session.scalar(select(func.count()).select_from(Monitor))
     assert count == 0

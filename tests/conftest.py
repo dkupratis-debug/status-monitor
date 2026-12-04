@@ -18,7 +18,8 @@ from sqlalchemy.orm import Session, sessionmaker
 from status_monitor.config import normalize_database_url
 from status_monitor.db import get_session
 from status_monitor.main import app
-from status_monitor.models import Check, Incident, Monitor
+from status_monitor.models import Check, Incident, Monitor, User
+from status_monitor.rate_limit import login_limiter
 
 # The suite uses the published placeholder key. A non-dev process refuses it.
 # Set before any test runs. Importing the app does not read the key.
@@ -83,6 +84,14 @@ def engine() -> Iterator[Engine]:
 
 
 @pytest.fixture(autouse=True)
+def _reset_login_limiter() -> Iterator[None]:
+    """Each test starts with an empty login window."""
+    login_limiter.reset()
+    yield
+    login_limiter.reset()
+
+
+@pytest.fixture(autouse=True)
 def _isolate_monitor_tests(request: pytest.FixtureRequest) -> Iterator[None]:
     """Point the app at the test database and clear it before each test."""
     if request.node.get_closest_marker("uses_database") is None:
@@ -97,6 +106,7 @@ def _isolate_monitor_tests(request: pytest.FixtureRequest) -> Iterator[None]:
         session.execute(delete(Check))
         session.execute(delete(Incident))
         session.execute(delete(Monitor))
+        session.execute(delete(User))
         session.commit()
 
     factory = sessionmaker(bind=test_engine)

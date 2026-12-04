@@ -191,14 +191,17 @@ def _select_ip(host: str, port: int, resolver: Resolver) -> str:
 def validate_url(
     url: str,
     *,
-    resolver: Resolver = resolve_host,
+    resolver: Resolver | None = None,
     allowlist: frozenset[str] | None = None,
 ) -> ResolvedURL:
     """Accept an http(s) URL and choose one validated address.
 
     Every address from DNS must be acceptable. One blocked address rejects
-    the host, including when another address is public.
+    the host, including when another address is public. ``resolver`` is
+    read at call time when omitted, so tests can replace ``resolve_host``.
     """
+    if resolver is None:
+        resolver = resolve_host
     try:
         parsed = urlsplit(url.strip())
         parsed_port = parsed.port

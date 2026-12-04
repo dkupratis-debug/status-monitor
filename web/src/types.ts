@@ -23,7 +23,16 @@ export type Incident = {
   host: string | null
   started_at: string
   resolved_at: string | null
+  notes?: string | null
   state: 'open' | 'resolved'
+}
+
+export type PublicConfig = {
+  demo_mode: boolean
+  demo_email: string | null
+  demo_password: string | null
+  monitor_cap: number | null
+  host_allowlist: string[]
 }
 
 export type IncidentPage = {

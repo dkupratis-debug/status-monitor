@@ -51,6 +51,10 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:5173"
     monitor_host_allowlist: str = ""
     incident_failure_threshold: str = "2"
+    access_token_expire_minutes: str = "30"
+    demo_mode: str = ""
+    admin_email: str = ""
+    admin_password: str = ""
 
     @field_validator("database_url")
     @classmethod
@@ -71,8 +75,8 @@ def get_database_url() -> str:
 def get_secret_key() -> str:
     """Return the signing key.
 
-    There is no default. A missing key is a misconfiguration. This milestone
-    does not sign tokens. Startup still refuses a weak key so a later process
+    There is no default. A missing key is a misconfiguration. Login tokens
+    are signed with this value. Startup refuses a weak key so a process
     cannot boot with a published placeholder.
     """
     key = get_settings().secret_key.strip()
@@ -143,6 +147,42 @@ def get_incident_failure_threshold() -> int:
     if threshold < 1:
         raise RuntimeError("INCIDENT_FAILURE_THRESHOLD must be at least 1")
     return threshold
+
+
+_TRUE_VALUES = frozenset({"1", "true", "yes", "on"})
+
+
+def demo_mode() -> bool:
+    """Return whether this process is the public demo.
+
+    Unset, empty, and any other value leave demo mode off. Demo mode uses
+    the documented fake admin and limits monitor changes.
+    """
+    return get_settings().demo_mode.strip().lower() in _TRUE_VALUES
+
+
+def get_admin_email() -> str:
+    """Return ADMIN_EMAIL, stripped and lowercased, or an empty string."""
+    return get_settings().admin_email.strip().lower()
+
+
+def get_admin_password() -> str:
+    """Return ADMIN_PASSWORD. The value is not logged."""
+    return get_settings().admin_password
+
+
+def get_token_ttl_minutes() -> int:
+    """Return how long an access token stays valid. Blank uses 30."""
+    raw = get_settings().access_token_expire_minutes.strip()
+    if raw == "":
+        raw = "30"
+    try:
+        minutes = int(raw)
+    except ValueError as exc:
+        raise RuntimeError("ACCESS_TOKEN_EXPIRE_MINUTES must be an integer") from exc
+    if minutes < 1:
+        raise RuntimeError("ACCESS_TOKEN_EXPIRE_MINUTES must be at least 1")
+    return minutes
 
 
 def get_port() -> int:
