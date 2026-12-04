@@ -260,6 +260,34 @@ def test_incident_list_filters_and_pages(client: TestClient, engine: object) -> 
     assert bad.status_code == 422
 
 
+@pytest.mark.uses_database
+def test_threshold_above_five_hundred_still_opens(engine: object) -> None:
+    from sqlalchemy.engine import Engine
+
+    assert isinstance(engine, Engine)
+    with Session(engine) as session:
+        monitor = _monitor(session)
+        start = NOW
+        checks = [
+            Check(
+                monitor_id=monitor.id,
+                checked_at=start + timedelta(seconds=index),
+                ok=False,
+                status_code=503,
+                latency_ms=1,
+                error="HTTP 503",
+            )
+            for index in range(501)
+        ]
+        session.add_all(checks)
+        session.flush()
+        record_check_outcome(session, checks[-1], threshold=501)
+        session.commit()
+        opened = _open_rows(session, monitor.id)
+        assert len(opened) == 1
+        assert opened[0].started_at == start
+
+
 def test_failure_threshold_setting(monkeypatch: pytest.MonkeyPatch) -> None:
     from status_monitor.config import get_incident_failure_threshold
 

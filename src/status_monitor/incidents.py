@@ -10,14 +10,13 @@ this check.
 
 from datetime import datetime
 
-from sqlalchemy import select, update
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from status_monitor.config import get_incident_failure_threshold
 from status_monitor.models import Check, Incident, Monitor
 
-_STREAK_LIMIT = 500
 _ERROR_LIMIT = 500
 
 
@@ -29,26 +28,54 @@ def _clip(message: str | None) -> str | None:
     return message[:_ERROR_LIMIT]
 
 
-def _trailing_failures(session: Session, monitor_id: int) -> list[Check]:
-    """Newest check first, stopping at the first success."""
-    rows = session.scalars(
+def _failure_streak(session: Session, monitor_id: int) -> tuple[int, datetime | None]:
+    """Return the trailing failure count and the oldest failure's time.
+
+    The count is not capped. A configured threshold larger than a previous
+    query limit still opens an incident once that many failures exist.
+    """
+    latest_success = session.scalars(
         select(Check)
-        .where(Check.monitor_id == monitor_id)
+        .where(Check.monitor_id == monitor_id, Check.ok.is_(True))
         .order_by(Check.checked_at.desc(), Check.id.desc())
-        .limit(_STREAK_LIMIT)
-    ).all()
-    streak: list[Check] = []
-    for row in rows:
-        if row.ok:
-            break
-        streak.append(row)
-    return streak
+        .limit(1)
+    ).first()
+    filters = [Check.monitor_id == monitor_id, Check.ok.is_(False)]
+    if latest_success is not None:
+        filters.append(
+            or_(
+                Check.checked_at > latest_success.checked_at,
+                and_(
+                    Check.checked_at == latest_success.checked_at,
+                    Check.id > latest_success.id,
+                ),
+            )
+        )
+    total = session.scalar(select(func.count()).select_from(Check).where(*filters))
+    if not total:
+        return 0, None
+    oldest = session.scalars(
+        select(Check)
+        .where(*filters)
+        .order_by(Check.checked_at.asc(), Check.id.asc())
+        .limit(1)
+    ).first()
+    if oldest is None:
+        return 0, None
+    return int(total), oldest.checked_at
 
 
-def _lock_monitor(session: Session, monitor_id: int) -> None:
-    """Serialize incident changes for one monitor across overlapping runs."""
+def lock_monitor(session: Session, monitor_id: int) -> None:
+    """Serialize incident changes for one monitor across overlapping runs.
+
+    ``FOR NO KEY UPDATE`` does not conflict with the ``KEY SHARE`` lock a
+    check insert takes on this monitor. Taking ``FOR UPDATE`` after that
+    insert can deadlock when two runs flush the check first.
+    """
     session.execute(
-        select(Monitor.id).where(Monitor.id == monitor_id).with_for_update()
+        select(Monitor.id)
+        .where(Monitor.id == monitor_id)
+        .with_for_update(key_share=True)
     )
 
 
@@ -109,17 +136,16 @@ def record_check_outcome(
     needed = get_incident_failure_threshold() if threshold is None else threshold
     if needed < 1:
         raise RuntimeError("INCIDENT_FAILURE_THRESHOLD must be at least 1")
-    _lock_monitor(session, check.monitor_id)
+    lock_monitor(session, check.monitor_id)
     if check.ok:
         _resolve(session, check.monitor_id, check.checked_at)
         return
-    streak = _trailing_failures(session, check.monitor_id)
-    if len(streak) < needed:
+    count, started_at = _failure_streak(session, check.monitor_id)
+    if count < needed or started_at is None:
         return
-    oldest = streak[-1]
     _ensure_open(
         session,
         check.monitor_id,
-        started_at=oldest.checked_at,
+        started_at=started_at,
         last_error=_clip(check.error),
     )

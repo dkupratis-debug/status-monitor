@@ -26,7 +26,7 @@ from status_monitor.config import (
     get_incident_failure_threshold,
     get_monitor_host_allowlist,
 )
-from status_monitor.incidents import record_check_outcome
+from status_monitor.incidents import lock_monitor, record_check_outcome
 from status_monitor.models import Check, Monitor
 from status_monitor.ssrf import (
     Resolver,
@@ -226,6 +226,10 @@ def run_checks(
             latency_ms=result.latency_ms,
             error=result.error,
         )
+        # Lock before the insert. The foreign key takes KEY SHARE on the
+        # monitor, and upgrading that to FOR UPDATE in a second transaction
+        # can deadlock.
+        lock_monitor(session, monitor.id)
         session.add(check)
         session.flush()
         record_check_outcome(session, check, threshold=threshold)
