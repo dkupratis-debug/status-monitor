@@ -1,0 +1,209 @@
+"""Public status math and read-only endpoints.
+
+Requests go through ``status_monitor_test``. The uptime helpers that do
+not query PostgreSQL are marked without ``uses_database``.
+"""
+
+from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
+
+from status_monitor.main import app
+from status_monitor.models import Check, Monitor
+from status_monitor.status import public_host, uptime_percent
+
+NOW = datetime(2026, 12, 4, 16, 0, tzinfo=UTC)
+
+
+def test_uptime_percent_is_none_without_checks() -> None:
+    assert uptime_percent(0, 0) is None
+
+
+def test_uptime_percent_rounds_to_one_decimal() -> None:
+    assert uptime_percent(2, 3) == 66.7
+    assert uptime_percent(0, 1) == 0.0
+    assert uptime_percent(3, 4) == 75.0
+    assert uptime_percent(1, 1) == 100.0
+
+
+def test_public_host_drops_userinfo_port_path_and_query() -> None:
+    assert (
+        public_host("https://user:secret@db.example:8443/health?token=abc")
+        == "db.example"
+    )
+    assert public_host("http://[2001:db8::1]/") == "2001:db8::1"
+    assert public_host("not a url") is None
+
+
+@pytest.fixture
+def client(_isolate_monitor_tests: None) -> Iterator[TestClient]:
+    with TestClient(app) as test_client:
+        yield test_client
+
+
+def _check(
+    monitor_id: int,
+    *,
+    checked_at: datetime,
+    ok: bool,
+    latency_ms: int | None = 20,
+) -> Check:
+    return Check(
+        monitor_id=monitor_id,
+        checked_at=checked_at,
+        ok=ok,
+        status_code=200 if ok else 503,
+        latency_ms=latency_ms,
+        error=None if ok else "HTTP 503",
+    )
+
+
+@pytest.mark.uses_database
+def test_status_uptime_windows_and_no_data(client: TestClient, engine: object) -> None:
+    from sqlalchemy.engine import Engine
+
+    assert isinstance(engine, Engine)
+    with Session(engine) as session:
+        api = Monitor(name="API", url="https://user:secret@api.example/health?x=1")
+        quiet = Monitor(name="Quiet", url="https://quiet.example/")
+        old = Monitor(name="Old", url="https://old.example/status")
+        paused = Monitor(
+            name="Paused",
+            url="https://paused.example/",
+            enabled=False,
+        )
+        session.add_all([api, quiet, old, paused])
+        session.commit()
+        moment = datetime.now(UTC)
+        session.add_all(
+            [
+                _check(
+                    api.id,
+                    checked_at=moment - timedelta(hours=1),
+                    ok=True,
+                    latency_ms=40,
+                ),
+                _check(
+                    api.id,
+                    checked_at=moment - timedelta(hours=2),
+                    ok=False,
+                    latency_ms=10,
+                ),
+                _check(api.id, checked_at=moment - timedelta(hours=23), ok=True),
+                _check(
+                    api.id,
+                    checked_at=moment - timedelta(hours=23, minutes=30),
+                    ok=True,
+                    latency_ms=15,
+                ),
+                _check(
+                    api.id,
+                    checked_at=moment - timedelta(hours=24, seconds=30),
+                    ok=True,
+                    latency_ms=8,
+                ),
+                _check(
+                    old.id,
+                    checked_at=moment - timedelta(days=8),
+                    ok=False,
+                    latency_ms=90,
+                ),
+                _check(
+                    paused.id,
+                    checked_at=moment - timedelta(minutes=5),
+                    ok=True,
+                ),
+            ]
+        )
+        session.commit()
+
+    response = client.get("/status")
+
+    assert response.status_code == 200
+    body = response.json()
+    by_name = {row["name"]: row for row in body["monitors"]}
+    assert list(by_name) == ["API", "Old", "Quiet"]
+    assert "Paused" not in by_name
+    assert by_name["API"]["host"] == "api.example"
+    assert "secret" not in response.text
+    assert by_name["API"]["state"] == "up"
+    assert by_name["API"]["latency_ms"] == 40
+    # Four checks are inside 24 hours (three ok). The 24h30s check is not.
+    assert by_name["API"]["uptime_24h"] == 75.0
+    assert by_name["API"]["uptime_7d"] == 80.0
+    assert by_name["Quiet"]["state"] == "unknown"
+    assert by_name["Quiet"]["latency_ms"] is None
+    assert by_name["Quiet"]["uptime_24h"] is None
+    assert by_name["Quiet"]["uptime_7d"] is None
+    assert by_name["Old"]["state"] == "down"
+    assert by_name["Old"]["latency_ms"] == 90
+    assert by_name["Old"]["uptime_24h"] is None
+    assert by_name["Old"]["uptime_7d"] is None
+
+
+@pytest.mark.uses_database
+def test_latest_check_breaks_ties_by_id(client: TestClient, engine: object) -> None:
+    from sqlalchemy.engine import Engine
+
+    assert isinstance(engine, Engine)
+    with Session(engine) as session:
+        monitor = Monitor(name="API", url="https://api.example/")
+        session.add(monitor)
+        session.commit()
+        same_time = NOW - timedelta(minutes=1)
+        session.add(_check(monitor.id, checked_at=same_time, ok=False, latency_ms=5))
+        session.commit()
+        session.add(_check(monitor.id, checked_at=same_time, ok=True, latency_ms=9))
+        session.commit()
+
+    response = client.get("/status")
+
+    assert response.status_code == 200
+    row = response.json()["monitors"][0]
+    assert row["state"] == "up"
+    assert row["latency_ms"] == 9
+
+
+@pytest.mark.uses_database
+def test_check_history_is_newest_first_and_paginated(
+    client: TestClient, engine: object
+) -> None:
+    from sqlalchemy.engine import Engine
+
+    assert isinstance(engine, Engine)
+    with Session(engine) as session:
+        monitor = Monitor(name="API", url="https://api.example/")
+        session.add(monitor)
+        session.commit()
+        for hours, ok in ((3, True), (2, False), (1, True)):
+            session.add(
+                _check(
+                    monitor.id,
+                    checked_at=NOW - timedelta(hours=hours),
+                    ok=ok,
+                )
+            )
+        session.commit()
+        monitor_id = monitor.id
+
+    missing = client.get("/monitors/999999/checks")
+    page = client.get(f"/monitors/{monitor_id}/checks?limit=2&offset=0")
+    rest = client.get(f"/monitors/{monitor_id}/checks?limit=2&offset=2")
+    too_many = client.get(f"/monitors/{monitor_id}/checks?limit=101")
+
+    assert missing.status_code == 404
+    assert missing.json()["detail"] == "Monitor not found"
+    assert too_many.status_code == 422
+    assert page.status_code == 200
+    body = page.json()
+    assert body["monitor_id"] == monitor_id
+    assert body["limit"] == 2
+    assert body["offset"] == 0
+    assert body["total"] == 3
+    assert [row["ok"] for row in body["checks"]] == [True, False]
+    assert "url" not in body["checks"][0]
+    assert rest.json()["checks"][0]["ok"] is True
+    assert len(rest.json()["checks"]) == 1

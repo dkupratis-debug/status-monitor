@@ -1,0 +1,191 @@
+:root {
+  color: #1c2430;
+  background: #f3f5f4;
+  font: 16px/1.5 "Segoe UI", system-ui, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+main {
+  max-width: 880px;
+  margin: 0 auto;
+  padding: 2rem 1.25rem 3rem;
+}
+
+h1,
+h2 {
+  margin: 0;
+  line-height: 1.2;
+}
+
+.eyebrow {
+  margin: 0 0 0.25rem;
+  color: #3d5c52;
+  font-size: 0.85rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.intro {
+  margin: 0.6rem 0 0;
+  color: #3e4a46;
+}
+
+.banner {
+  margin: 1.5rem 0;
+  padding: 0.9rem 1rem;
+  border-radius: 8px;
+  font-weight: 650;
+}
+
+.banner.operational {
+  background: #e5f4ea;
+  color: #145232;
+}
+
+.banner.partial {
+  background: #f8efd8;
+  color: #6d4a08;
+}
+
+.banner.outage,
+.banner.error {
+  background: #f8e4e2;
+  color: #7a241c;
+}
+
+.banner.unknown,
+.banner.loading,
+.banner.empty {
+  background: #e7ecea;
+  color: #24312d;
+}
+
+.cards {
+  display: grid;
+  gap: 1rem;
+}
+
+.card {
+  background: #fff;
+  border: 1px solid #d7e0dc;
+  border-left-width: 6px;
+  border-radius: 8px;
+  padding: 1rem 1.1rem 1.1rem;
+}
+
+.card.state-up {
+  border-left-color: #1f7a4d;
+}
+
+.card.state-down {
+  border-left-color: #a33b32;
+}
+
+.card.state-unknown {
+  border-left-color: #6d7a76;
+}
+
+.card-header {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  align-items: baseline;
+}
+
+.state {
+  margin: 0;
+  font-weight: 700;
+}
+
+.state.up {
+  color: #145232;
+}
+
+.state.down {
+  color: #7a241c;
+}
+
+.state.unknown {
+  color: #3e4a46;
+}
+
+.host {
+  margin: 0.35rem 0 0.8rem;
+  color: #3e4a46;
+}
+
+dl {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+  margin: 0;
+}
+
+dt {
+  color: #5c6b66;
+  font-size: 0.85rem;
+}
+
+dd {
+  margin: 0.1rem 0 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.history-block {
+  margin-top: 1rem;
+}
+
+.history-summary,
+.muted {
+  margin: 0 0 0.45rem;
+  color: #3e4a46;
+}
+
+.history {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tick {
+  display: block;
+  width: 14px;
+  height: 22px;
+  border-radius: 3px;
+}
+
+.tick.up {
+  background: #1f7a4d;
+}
+
+.tick.down {
+  background: #a33b32;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+@media (max-width: 640px) {
+  dl {
+    grid-template-columns: 1fr;
+  }
+}

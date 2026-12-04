@@ -3,14 +3,17 @@
 [![CI](https://github.com/dkupratis-debug/status-monitor/actions/workflows/ci.yml/badge.svg)](https://github.com/dkupratis-debug/status-monitor/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/github/license/dkupratis-debug/status-monitor)](LICENSE)
 
-A small status page and uptime monitor. The API stores monitors, check results, and incidents in PostgreSQL. Later milestones serve a public page and schedule the checks.
+A small status page and uptime monitor. The API stores monitors, check results, and incidents in PostgreSQL. A public page reads that data. Later milestones open incidents, add admin auth, and schedule checks.
 
-**Status: in progress.** The library can probe an enabled monitor and store the result. It does not serve a status page, open incidents, authenticate callers, or run on a schedule. No HTTP route starts a check.
+**Status: in progress.** The API can summarize enabled monitors and the browser can show that summary. It does not open incidents, authenticate callers, or run on a schedule. No HTTP route starts a check. The page is not deployed.
 
 ## What works now
 
 - `GET /health` reports that the process is up. It does not touch the database.
-- `GET /monitors` lists every monitor, newest first. The list is empty until rows exist. No route creates or updates a monitor.
+- `GET /status` lists each enabled monitor with its name, URL host, state (`up`, `down`, or `unknown`), latest latency, and uptime over 24 hours and 7 days. The host has no userinfo, port, path, or query. A window with no checks has no uptime percentage. Disabled monitors are omitted.
+- `GET /monitors/{id}/checks` returns recent checks, newest first, with `limit` (1–100, default 50) and `offset`.
+- `GET /monitors` still lists every monitor, including the stored URL. No route creates or updates a monitor.
+- `web/` is a React status page. It shows an overall banner, one card per monitor, and a bar of recent checks. State is written in text as well as color.
 - Alembic creates `monitors`, `checks`, and `incidents`. `run_checks` inserts a Check for each enabled monitor. Nothing writes an incident.
 - `SECRET_KEY` is required. Outside `APP_ENV=dev` and `APP_ENV=test`, a published placeholder or a key shorter than 32 characters stops the process. This milestone does not sign tokens with that key.
 - `DATABASE_URL` may use a `postgresql://` or `postgres://` scheme. The app rewrites it to the psycopg 3 driver and leaves query parameters such as `sslmode` in place.
@@ -43,8 +46,8 @@ PY
 ## Planned milestones
 
 1. Scaffold, models, Alembic, health check, and CI. Done.
-2. HTTP checker with httpx and SSRF protection. This is the current milestone. The checker and the guards above are in the library. No route or schedule calls them yet.
-3. Public status page in `web/` (React, TypeScript, and Vite) with latency history.
+2. HTTP checker with httpx and SSRF protection. Done. No route or schedule calls the checker yet.
+3. Public status page in `web/` (React, TypeScript, and Vite) with latency and uptime. This is the current milestone. It is not deployed.
 4. Open an incident after consecutive failures, and resolve it when checks succeed again.
 5. Admin authentication with JWT (HS256) and Argon2id passwords. `DEMO_MODE` blocks creating and updating monitors.
 6. A GitHub Actions schedule, every 5 minutes, that POSTs to an authenticated `/internal/run-checks` endpoint and retries once if the host is cold. Deploy notes for a Render free web service, Neon, and GitHub Pages. No Render cron job.
@@ -83,9 +86,18 @@ alembic upgrade head
 uvicorn status_monitor.main:app --reload
 ```
 
+The status page, from `web/`:
+
+```bash
+npm install
+npm run dev
+```
+
+Vite serves <http://localhost:5173/status-monitor/>. The base path is `/status-monitor/` so a later GitHub Pages deploy can use that path. The page calls `VITE_API_BASE_URL` when that variable is set at build or dev time, and otherwise calls `http://127.0.0.1:8000`. There is no hosted page yet.
+
 ## Tests
 
-CI has three jobs. Lint and test runs Ruff, mypy, and pytest against PostgreSQL. Docker image builds the API image from `requirements.lock` and requests `/health`. Web is reserved for the status page: until `web/package.json` exists, that job records the gap and exits successfully. When the page is added, the same job runs ESLint, the TypeScript check, Vitest, and the production build.
+CI has three jobs. Lint and test runs Ruff, mypy, and pytest against PostgreSQL. Web runs ESLint, the TypeScript check, Vitest, and the production build in `web/`. Docker image builds the API image from `requirements.lock` and requests `/health`.
 
 Pytest uses the `DATABASE_URL` above. Monitor tests create a separate database named `status_monitor_test` on that server, migrate it, and clear it between tests. The health and settings tests do not use PostgreSQL. `tests/conftest.py` sets `APP_ENV=test` so the published placeholder key is accepted.
 
@@ -99,12 +111,22 @@ mypy src
 pytest
 ```
 
+From `web/`:
+
+```bash
+npm run lint
+npm run typecheck
+npm test
+```
+
 ## API
 
 | Method | Path | What it does |
 | --- | --- | --- |
 | `GET` | `/health` | Process is up. Does not query the database. |
-| `GET` | `/monitors` | Every monitor, newest first. No authentication. |
+| `GET` | `/status` | Enabled monitors: host, state, latest latency, 24h and 7d uptime. |
+| `GET` | `/monitors` | Every monitor, including the stored URL. Newest first. No authentication. |
+| `GET` | `/monitors/{id}/checks` | Recent checks, newest first. `limit` 1–100 (default 50), `offset`. |
 
 `POST /monitors` returns 405. There is no create or update route.
 
@@ -113,7 +135,8 @@ pytest
 ```
 src/status_monitor/
   main.py      FastAPI app, CORS, security headers, GET /health
-  routes.py    GET /monitors
+  routes.py    GET /status, /monitors, and /monitors/{id}/checks
+  status.py    Uptime and current state
   models.py    Monitor, Check, and Incident tables
   schemas.py   Response models
   db.py        SQLAlchemy session
@@ -123,6 +146,7 @@ src/status_monitor/
   checker.py   httpx probe and run_checks
 alembic/       Schema migrations
 tests/         pytest
+web/           React and TypeScript status page
 docker/        API container entrypoint
 docker-compose.yml
 requirements.lock

@@ -4,7 +4,10 @@ updates:
     directory: "/"
     schedule:
       interval: weekly
-  # npm is added with the status page, when web/package.json exists.
+  - package-ecosystem: npm
+    directory: "/web"
+    schedule:
+      interval: weekly
   - package-ecosystem: github-actions
     directory: "/"
     schedule:

@@ -1,7 +1,8 @@
 """HTTP application for the status monitor.
 
-Monitors, checks, and incidents are stored in PostgreSQL. This milestone
-serves a health check and a read-only monitor list. Nothing here probes a URL.
+Monitors, checks, and incidents are stored in PostgreSQL. The process
+serves a health check, a read-only monitor list, and a public status
+summary. Nothing here probes a URL.
 """
 
 from collections.abc import AsyncIterator
