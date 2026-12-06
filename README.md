@@ -1,5 +1,7 @@
 # status-monitor
 
+[![Walkthrough of the live status page: all systems operational, no active or recent incidents, then Example, GitHub Status, and HTTPBin with latency, 24-hour and 7-day uptime, and recent check history](docs/demo.gif)](https://dkupratis-debug.github.io/status-monitor/)
+
 [![CI](https://github.com/dkupratis-debug/status-monitor/actions/workflows/ci.yml/badge.svg)](https://github.com/dkupratis-debug/status-monitor/actions/workflows/ci.yml)
 [![Scheduled checks](https://github.com/dkupratis-debug/status-monitor/actions/workflows/run-checks.yml/badge.svg)](https://github.com/dkupratis-debug/status-monitor/actions/workflows/run-checks.yml)
 [![License: MIT](https://img.shields.io/github/license/dkupratis-debug/status-monitor)](LICENSE)
