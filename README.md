@@ -170,6 +170,8 @@ Nothing in this repository creates the Neon database, the Render service, the Gi
 4. The Blueprint sets `DEMO_MODE=true`, `MONITOR_HOST_ALLOWLIST=example.com,www.githubstatus.com,httpbin.org`, `CORS_ORIGINS=https://dkupratis-debug.github.io`, and `TRUST_PROXY=true`. The Pages origin has no path. `TRUST_PROXY` makes login limits use the rightmost `X-Forwarded-For` address, which is the one Render appended.
 5. In the GitHub repo, set Actions secrets `STATUS_MONITOR_API_URL` (the Render origin, no path) and `RUN_CHECKS_TOKEN` (the same value as on Render). Set the Actions variable `VITE_API_BASE_URL` to that same origin. Turn on GitHub Pages with GitHub Actions as the source. `.github/workflows/pages.yml` builds `web/` and deploys `web/dist` to `/status-monitor/` on pushes to `main` that touch `web/`, and on manual dispatch. `.github/workflows/run-checks.yml` posts every five minutes and can also be dispatched. If either secret is missing, that workflow prints a notice and exits successfully so a fork does not fail.
 
+The Pages build requires an HTTPS `VITE_API_BASE_URL` repository variable with no path, query, or credentials. The localhost fallback is for local development. CI starts the Docker image through its normal entrypoint against a fresh test database and verifies that the status endpoint can read the seeded demo monitors.
+
 There is no Render cron service. The schedule is the GitHub Actions workflow.
 
 ## Limitations
