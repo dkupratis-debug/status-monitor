@@ -10,6 +10,7 @@ export type StatusMonitor = {
   name: string
   host: string | null
   state: MonitorState
+  last_checked_at?: string | null
   latency_ms: number | null
   uptime_24h: number | null
   uptime_7d: number | null

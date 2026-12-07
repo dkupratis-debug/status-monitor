@@ -38,6 +38,7 @@ class StatusMonitorRead(BaseModel):
     name: str
     host: str | None
     state: Literal["up", "down", "unknown"]
+    last_checked_at: datetime | None
     latency_ms: int | None
     uptime_24h: float | None
     uptime_7d: float | None

@@ -2,8 +2,8 @@
 
 Uptime is the share of checks whose ``checked_at`` is inside the window,
 rounded to one decimal. A window with no checks has no percentage.
-The current state comes from the newest check, even when that check is
-older than seven days.
+The last recorded state and its timestamp come from the newest check,
+even when that check is older than seven days.
 """
 
 from dataclasses import dataclass
@@ -37,6 +37,7 @@ class MonitorStatus:
     name: str
     host: str | None
     state: MonitorState
+    last_checked_at: datetime | None
     latency_ms: int | None
     uptime_24h: float | None
     uptime_7d: float | None
@@ -119,6 +120,7 @@ def monitor_status(
         name=monitor.name,
         host=public_host(monitor.url),
         state=_state(latest),
+        last_checked_at=None if latest is None else latest.checked_at,
         latency_ms=None if latest is None else latest.latency_ms,
         uptime_24h=uptime_percent(day_ok, day_total),
         uptime_7d=uptime_percent(week_ok, week_total),

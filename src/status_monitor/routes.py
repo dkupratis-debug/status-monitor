@@ -45,6 +45,7 @@ def read_status(session: DbSession) -> StatusRead:
             name=item.name,
             host=item.host,
             state=item.state,
+            last_checked_at=item.last_checked_at,
             latency_ms=item.latency_ms,
             uptime_24h=item.uptime_24h,
             uptime_7d=item.uptime_7d,

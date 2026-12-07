@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 import { App } from './App.tsx'
 import type { CheckPage, IncidentPage, StatusResponse } from './types.ts'
@@ -129,10 +129,9 @@ test('shows operational status, host, uptime, and recent checks', async () => {
   expect(screen.getByText('98.0%')).toBeInTheDocument()
   expect(screen.getByText('Last checked')).toBeInTheDocument()
   const latestCheck = checks.checks[0].checked_at
-  expect(screen.getByText(new Date(latestCheck).toLocaleString())).toHaveAttribute(
-    'datetime',
-    latestCheck,
-  )
+  expect(
+    within(screen.getByRole('article')).getByText(new Date(latestCheck).toLocaleString()),
+  ).toHaveAttribute('datetime', latestCheck)
   expect(screen.getByText('1 of 2 recent checks succeeded.')).toBeInTheDocument()
   expect(screen.getByText(/Up, /)).toBeInTheDocument()
   expect(screen.getByText(/Down, /)).toBeInTheDocument()
@@ -195,6 +194,73 @@ test('shows when the last check cannot be retrieved', async () => {
   render(<App />)
   expect(await screen.findByText('Check time unavailable')).toBeInTheDocument()
   expect(screen.queryByText('No checks yet')).not.toBeInTheDocument()
+})
+
+test.each([
+  ['2026-12-04T15:45:01Z', 'All systems operational', false],
+  ['2026-12-04T15:45:00Z', 'Checks overdue', true],
+])('uses the status timestamp to assess a check at %s', async (checkedAt, label, overdue) => {
+  const body: StatusResponse = {
+    ...operational,
+    monitors: [
+      { ...operational.monitors[0], last_checked_at: checkedAt },
+      { ...operational.monitors[0], id: 2, name: 'Web', last_checked_at: operational.generated_at },
+    ],
+  }
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      const path = String(url)
+      if (path.endsWith('/status')) {
+        return json(body)
+      }
+      if (path.includes('/incidents')) {
+        return json(noIncidents)
+      }
+      return json({ detail: 'History unavailable' }, 500)
+    }),
+  )
+
+  render(<App />)
+  expect(await screen.findByText(label)).toBeInTheDocument()
+  const status = screen.getByText(label).closest('.banner')
+  expect(status?.querySelector('time')).toHaveAttribute('datetime', operational.generated_at)
+  if (overdue) {
+    expect(screen.getByText('Check overdue')).toBeInTheDocument()
+    expect(screen.getByText('Last recorded result Up.')).toBeInTheDocument()
+    expect(screen.queryByText('All systems operational')).not.toBeInTheDocument()
+  } else {
+    expect(screen.queryByText('Check overdue')).not.toBeInTheDocument()
+  }
+})
+
+test('uses legacy history that belongs to the requested snapshot', async () => {
+  const earlier = '2026-12-04T15:40:00Z'
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      const path = String(url)
+      if (path.endsWith('/status')) {
+        return json(operational)
+      }
+      if (path.includes('/incidents')) {
+        return json(noIncidents)
+      }
+      return json({
+        ...checks,
+        checks: [
+          { ...checks.checks[0], checked_at: '2026-12-04T16:01:00Z' },
+          { ...checks.checks[1], checked_at: earlier },
+        ],
+      })
+    }),
+  )
+
+  render(<App />)
+  expect(await screen.findByText('Checks overdue')).toBeInTheDocument()
+  expect(
+    within(screen.getByRole('article')).getByText(new Date(earlier).toLocaleString()),
+  ).toHaveAttribute('datetime', earlier)
 })
 
 test('shows active and recent incidents', async () => {

@@ -130,15 +130,22 @@ def test_status_uptime_windows_and_no_data(client: TestClient, engine: object) -
     assert by_name["API"]["host"] == "api.example"
     assert "secret" not in response.text
     assert by_name["API"]["state"] == "up"
+    assert datetime.fromisoformat(by_name["API"]["last_checked_at"]) == (
+        moment - timedelta(hours=1)
+    )
     assert by_name["API"]["latency_ms"] == 40
     # Four checks are inside 24 hours (three ok). The 24h30s check is not.
     assert by_name["API"]["uptime_24h"] == 75.0
     assert by_name["API"]["uptime_7d"] == 80.0
     assert by_name["Quiet"]["state"] == "unknown"
+    assert by_name["Quiet"]["last_checked_at"] is None
     assert by_name["Quiet"]["latency_ms"] is None
     assert by_name["Quiet"]["uptime_24h"] is None
     assert by_name["Quiet"]["uptime_7d"] is None
     assert by_name["Old"]["state"] == "down"
+    assert datetime.fromisoformat(by_name["Old"]["last_checked_at"]) == (
+        moment - timedelta(days=8)
+    )
     assert by_name["Old"]["latency_ms"] == 90
     assert by_name["Old"]["uptime_24h"] is None
     assert by_name["Old"]["uptime_7d"] is None
