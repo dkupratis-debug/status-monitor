@@ -85,6 +85,12 @@ h2 {
   color: #1c2430;
 }
 
+.nav button[aria-pressed="true"] {
+  background: #145232;
+  border-color: #145232;
+  color: #fff;
+}
+
 .admin-form {
   display: grid;
   gap: 0.75rem;
@@ -175,6 +181,10 @@ dt {
 dd {
   margin: 0.1rem 0 0;
   font-variant-numeric: tabular-nums;
+}
+
+.last-check {
+  grid-column: 1 / -1;
 }
 
 .incidents {

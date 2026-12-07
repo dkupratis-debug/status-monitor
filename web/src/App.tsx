@@ -118,6 +118,8 @@ function MonitorCard({
   monitor: StatusMonitor
   checks: CheckRow[] | null
 }) {
+  const latestCheck = checks?.[0]
+
   return (
     <article className={`card state-${monitor.state}`}>
       <header className="card-header">
@@ -137,6 +139,18 @@ function MonitorCard({
         <div>
           <dt>Uptime, 7 days</dt>
           <dd>{formatPercent(monitor.uptime_7d)}</dd>
+        </div>
+        <div className="last-check">
+          <dt>Last checked</dt>
+          <dd>
+            {latestCheck === undefined ? (
+              checks === null ? 'Check time unavailable' : 'No checks yet'
+            ) : (
+              <time dateTime={latestCheck.checked_at}>
+                {new Date(latestCheck.checked_at).toLocaleString()}
+              </time>
+            )}
+          </dd>
         </div>
       </dl>
       {monitor.open_incident !== null ? (
@@ -296,16 +310,24 @@ export function App() {
   return (
     <main>
       <header className="page-header">
-        <p className="eyebrow">Status</p>
+        <p className="eyebrow">{config?.demo_mode ? 'Status · Demo' : 'Status'}</p>
         <h1>Service status</h1>
         <p className="intro">
           Enabled monitors, their latest check, and uptime from stored results.
         </p>
         <p className="nav">
-          <button type="button" onClick={() => setView('status')}>
+          <button
+            type="button"
+            aria-pressed={view === 'status'}
+            onClick={() => setView('status')}
+          >
             Status
           </button>
-          <button type="button" onClick={() => setView('admin')}>
+          <button
+            type="button"
+            aria-pressed={view === 'admin'}
+            onClick={() => setView('admin')}
+          >
             Admin
           </button>
           {token === null ? null : (
@@ -322,7 +344,7 @@ export function App() {
           )}
         </p>
       </header>
-      {config?.demo_mode ? (
+      {view === 'admin' && config?.demo_mode ? (
         <p className="banner demo" role="status">
           Demo mode. Log in as {config.demo_email} / {config.demo_password}. At most{' '}
           {config.monitor_cap} monitors. New URLs must match{' '}

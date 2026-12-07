@@ -127,6 +127,12 @@ test('shows operational status, host, uptime, and recent checks', async () => {
   expect(screen.getByText('42 ms')).toBeInTheDocument()
   expect(screen.getByText('99.5%')).toBeInTheDocument()
   expect(screen.getByText('98.0%')).toBeInTheDocument()
+  expect(screen.getByText('Last checked')).toBeInTheDocument()
+  const latestCheck = checks.checks[0].checked_at
+  expect(screen.getByText(new Date(latestCheck).toLocaleString())).toHaveAttribute(
+    'datetime',
+    latestCheck,
+  )
   expect(screen.getByText('1 of 2 recent checks succeeded.')).toBeInTheDocument()
   expect(screen.getByText(/Up, /)).toBeInTheDocument()
   expect(screen.getByText(/Down, /)).toBeInTheDocument()
@@ -167,7 +173,28 @@ test('shows a partial outage and missing uptime as no data', async () => {
   expect(await screen.findByText('Partial outage')).toBeInTheDocument()
   expect(screen.getByText('Down')).toBeInTheDocument()
   expect(screen.getAllByText('No data').length).toBeGreaterThan(0)
+  expect(screen.getAllByText('No checks yet')).toHaveLength(2)
   expect(screen.getAllByText('No recent checks.').length).toBeGreaterThan(0)
+})
+
+test('shows when the last check cannot be retrieved', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      const path = String(url)
+      if (path.endsWith('/status')) {
+        return json(operational)
+      }
+      if (path.includes('/incidents')) {
+        return json(noIncidents)
+      }
+      return json({ detail: 'History unavailable' }, 500)
+    }),
+  )
+
+  render(<App />)
+  expect(await screen.findByText('Check time unavailable')).toBeInTheDocument()
+  expect(screen.queryByText('No checks yet')).not.toBeInTheDocument()
 })
 
 test('shows active and recent incidents', async () => {
@@ -261,7 +288,7 @@ test('shows an empty incident history', async () => {
   expect(screen.getByText('No incidents yet.')).toBeInTheDocument()
 })
 
-test('shows the demo banner and logs in and out', async () => {
+test('shows demo sign-in details in Admin and logs in and out', async () => {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, init?: RequestInit) => {
@@ -300,9 +327,13 @@ test('shows the demo banner and logs in and out', async () => {
   )
 
   render(<App />)
-  expect(await screen.findByText(/demo@example.com/)).toBeInTheDocument()
-  expect(screen.getByText(/demo-password/)).toBeInTheDocument()
+  expect(await screen.findByText('Status · Demo')).toBeInTheDocument()
+  expect(screen.queryByText(/demo@example.com/)).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Status' })).toHaveAttribute('aria-pressed', 'true')
   fireEvent.click(screen.getByRole('button', { name: 'Admin' }))
+  expect(screen.getByRole('button', { name: 'Admin' })).toHaveAttribute('aria-pressed', 'true')
+  expect(screen.getByText(/demo@example.com/)).toBeInTheDocument()
+  expect(screen.getByText(/demo-password/)).toBeInTheDocument()
   fireEvent.change(screen.getByLabelText('Email'), {
     target: { value: 'demo@example.com' },
   })
