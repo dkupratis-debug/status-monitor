@@ -40,9 +40,18 @@ jobs:
         env:
           VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
         run: |
-          if [ -z "$VITE_API_BASE_URL" ]; then
-            echo "::notice::VITE_API_BASE_URL is not set. The page will call http://127.0.0.1:8000."
-          fi
+          set -eu
+          node <<'JS'
+          const value = process.env.VITE_API_BASE_URL;
+          const url = URL.parse(value ?? "");
+          const localHosts = ["localhost", "127.0.0.1", "[::1]"];
+
+          if (!url || url.protocol !== "https:" || localHosts.includes(url.hostname) ||
+              ![url.origin, url.origin + "/"].includes(value)) {
+            console.error("::error::Set the VITE_API_BASE_URL repository variable to an HTTPS API origin, e.g. https://my-api.onrender.com");
+            process.exit(1);
+          }
+          JS
           npm run build
 
       - name: Configure Pages
