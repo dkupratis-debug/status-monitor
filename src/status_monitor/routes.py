@@ -1,13 +1,13 @@
-"""Read-only public routes.
+"""Read-only status and monitor routes.
 
-Monitor and incident writes live on the admin router. Probes live on
-``POST /internal/run-checks``. This router does not expose those methods.
+The monitor configuration requires admin authentication. Monitor and
+incident writes live on the admin router.
 """
 
 from datetime import UTC, datetime
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -23,6 +23,7 @@ from status_monitor.schemas import (
     StatusMonitorRead,
     StatusRead,
 )
+from status_monitor.security import CurrentAdmin
 from status_monitor.status import list_status, public_host
 
 router = APIRouter(tags=["monitors"])
@@ -110,12 +111,11 @@ def list_incidents(
 
 
 @router.get("/monitors", response_model=list[MonitorRead])
-def list_monitors(session: DbSession) -> list[Monitor]:
-    """Return every monitor, newest first.
-
-    The table is empty until rows are inserted. This route does not create any.
-    The stored URL is included. The public page uses ``GET /status`` instead.
-    """
+def list_monitors(
+    response: Response, _admin: CurrentAdmin, session: DbSession
+) -> list[Monitor]:
+    """Return monitor configuration to admins, newest first."""
+    response.headers["Cache-Control"] = "private, no-store"
     statement = select(Monitor).order_by(Monitor.created_at.desc(), Monitor.id.desc())
     return list(session.scalars(statement).all())
 
@@ -127,8 +127,9 @@ def list_checks(
     limit: Annotated[int, Query(ge=1, le=_CHECK_PAGE_MAX)] = _CHECK_PAGE_DEFAULT,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> CheckPage:
-    """Return recent checks for one monitor, newest first."""
-    if session.get(Monitor, monitor_id) is None:
+    """Return public check history for one enabled monitor, newest first."""
+    monitor = session.get(Monitor, monitor_id)
+    if monitor is None or not monitor.enabled:
         raise HTTPException(status_code=404, detail="Monitor not found")
     total = session.scalar(
         select(func.count()).select_from(Check).where(Check.monitor_id == monitor_id)

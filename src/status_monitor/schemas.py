@@ -53,7 +53,7 @@ class StatusRead(BaseModel):
 
 
 class CheckRead(BaseModel):
-    """One stored probe. The monitor URL is not included."""
+    """The fields of one stored probe shown in public history."""
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -62,7 +62,6 @@ class CheckRead(BaseModel):
     ok: bool
     status_code: int | None
     latency_ms: int | None
-    error: str | None
 
 
 class IncidentRead(BaseModel):

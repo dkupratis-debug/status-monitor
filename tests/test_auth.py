@@ -188,6 +188,7 @@ def test_admin_routes_require_a_token(
         monitor_id = monitor.id
         incident_id = incident.id
     calls = [
+        ("get", "/monitors", None),
         ("post", "/monitors", {"name": "Other", "url": "https://example.org/"}),
         ("patch", f"/monitors/{monitor_id}", {"enabled": False}),
         ("delete", f"/monitors/{monitor_id}", None),

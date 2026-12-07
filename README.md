@@ -61,8 +61,8 @@ The static page is built in `web/` and published at `/status-monitor/`. It calls
 | `GET` | `/config` | No | Demo flag. Demo credentials are included only when demo mode is on. |
 | `GET` | `/status` | No | Enabled monitors: host, state, latency, 24h and 7d uptime, open incident. |
 | `GET` | `/incidents` | No | Incidents, newest first. Includes admin notes. Omits the stored check error. |
-| `GET` | `/monitors` | No | Every monitor, including the stored URL. Newest first. |
-| `GET` | `/monitors/{id}/checks` | No | Recent checks, newest first. `limit` 1–100, `offset`. |
+| `GET` | `/monitors` | Admin JWT | Monitor configuration, including the stored URL. Newest first. |
+| `GET` | `/monitors/{id}/checks` | No | Recent check times and outcomes for an enabled monitor. `limit` 1–100, `offset`. |
 | `POST` | `/auth/login` | No | Email and password for a short-lived bearer token. |
 | `POST` | `/monitors` | Admin JWT | Create a monitor after the SSRF checks. |
 | `PATCH` | `/monitors/{id}` | Admin JWT | Update, enable, or disable a monitor. |
@@ -70,7 +70,7 @@ The static page is built in `web/` and published at `/status-monitor/`. It calls
 | `PATCH` | `/incidents/{id}` | Admin JWT | Set notes and optionally resolve. |
 | `POST` | `/internal/run-checks` | `X-Run-Checks-Token` | Probe enabled monitors. Returns counts only. |
 
-`GET /status` returns `up`, `down`, or `unknown`. Uptime is a percentage to one decimal, or null when that window has no checks. The host has no userinfo, port, path, or query. `GET /monitors` is still public and returns the stored URL. Do not put a secret in a monitor URL.
+`GET /status` returns `up`, `down`, or `unknown`. Uptime is a percentage to one decimal, or null when that window has no checks. The host has no userinfo, port, path, or query. Admins can read the stored target URL with `GET /monitors`. Use public targets in the shared demo.
 
 A failed check streak of `INCIDENT_FAILURE_THRESHOLD` (default 2) opens one incident. The next success resolves it. A monitor has at most one open incident. An admin can also resolve an incident and set notes. Notes are public. The stored probe error is not.
 
@@ -177,7 +177,7 @@ There is no Render cron service. The schedule is the GitHub Actions workflow.
 - A Render free web service sleeps after a period without traffic. The first request after that waits for the process to start. The check workflow uses a 60 second timeout and, on failure, waits 20 seconds and tries once more. A cold start longer than that fails the run until the next one.
 - GitHub's five-minute cron is not a clock. Runs can start late, or be skipped when Actions is delayed or disabled.
 - The login rate limit lives in the memory of one process. A restart clears it. A second instance would not share it. This deploy is one free instance.
-- `GET /monitors` is public and returns full URLs. The status page uses `GET /status`, which returns hosts only.
+- The public status page uses `GET /status`, which returns hosts only. The admin monitor list returns full URLs after authentication.
 - Demo mode is a public login with a published password. Do not use it for data you need to keep private.
 - Seed does not restore the three demo monitors once any monitor row exists.
 - The service is not highly available, and this README does not claim uptime, traffic, or users.

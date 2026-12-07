@@ -16,7 +16,7 @@ Login attempts are limited to 10 per 60 seconds per client address. The eleventh
 
 Create the first admin with `python -m status_monitor.seed` after setting `ADMIN_EMAIL` and `ADMIN_PASSWORD`. The command does not print the password and does not replace the hash of an existing user. Do not commit a real password. `.env.example` leaves both values empty.
 
-`GET /monitors` is public and returns the stored URL, including any path or query. `GET /status` returns only the host. The stored check error (`last_error`) is not in any response. Incident `notes` are written by an admin and are included on `GET /incidents`.
+`GET /monitors` requires an admin token and returns the stored URL with `Cache-Control: private, no-store`. `GET /status` includes only the host. Public history returns check times, outcomes, and latency for enabled monitors. Incident `notes` are written by an admin and are included on `GET /incidents`.
 
 ## Scheduled checks
 

@@ -19,7 +19,8 @@ from sqlalchemy.orm import Session
 
 from status_monitor.config import normalize_database_url
 from status_monitor.main import app
-from status_monitor.models import Check, Incident, Monitor
+from status_monitor.models import Check, Incident, Monitor, User
+from status_monitor.security import create_access_token, hash_password
 
 pytestmark = pytest.mark.uses_database
 
@@ -28,6 +29,17 @@ pytestmark = pytest.mark.uses_database
 def client(_isolate_monitor_tests: None) -> Iterator[TestClient]:
     with TestClient(app) as test_client:
         yield test_client
+
+
+@pytest.fixture
+def admin_headers(engine: Engine, client: TestClient) -> dict[str, str]:
+    email = "monitor-list-admin@example.com"
+    with Session(engine) as session:
+        session.add(
+            User(email=email, hashed_password=hash_password("list-test-password"))
+        )
+        session.commit()
+    return {"Authorization": f"Bearer {create_access_token(email)}"}
 
 
 def test_monitor_tests_use_a_separate_database(engine: Engine) -> None:
@@ -103,15 +115,17 @@ def test_models_match_the_migration(engine: Engine) -> None:
         _restore_database_url(previous)
 
 
-def test_list_monitors_is_empty(client: TestClient) -> None:
-    response = client.get("/monitors")
+def test_list_monitors_is_empty(
+    client: TestClient, admin_headers: dict[str, str]
+) -> None:
+    response = client.get("/monitors", headers=admin_headers)
 
     assert response.status_code == 200
     assert response.json() == []
 
 
 def test_list_monitors_returns_rows_newest_first(
-    client: TestClient, engine: Engine
+    client: TestClient, engine: Engine, admin_headers: dict[str, str]
 ) -> None:
     older = datetime.now(UTC) - timedelta(minutes=5)
     newer = datetime.now(UTC)
@@ -136,9 +150,10 @@ def test_list_monitors_returns_rows_newest_first(
         )
         session.commit()
 
-    response = client.get("/monitors")
+    response = client.get("/monitors", headers=admin_headers)
 
     assert response.status_code == 200
+    assert response.headers["cache-control"] == "private, no-store"
     body = response.json()
     assert [row["name"] for row in body] == ["Newer", "Older"]
     assert set(body[0]) == {

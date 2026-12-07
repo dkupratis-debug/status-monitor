@@ -183,7 +183,8 @@ def test_check_history_is_newest_first_and_paginated(
     assert isinstance(engine, Engine)
     with Session(engine) as session:
         monitor = Monitor(name="API", url="https://api.example/")
-        session.add(monitor)
+        paused = Monitor(name="Paused", url="https://paused.example/", enabled=False)
+        session.add_all([monitor, paused])
         session.commit()
         for hours, ok in ((3, True), (2, False), (1, True)):
             session.add(
@@ -195,13 +196,16 @@ def test_check_history_is_newest_first_and_paginated(
             )
         session.commit()
         monitor_id = monitor.id
+        paused_id = paused.id
 
     missing = client.get("/monitors/999999/checks")
+    hidden = client.get(f"/monitors/{paused_id}/checks")
     page = client.get(f"/monitors/{monitor_id}/checks?limit=2&offset=0")
     rest = client.get(f"/monitors/{monitor_id}/checks?limit=2&offset=2")
     too_many = client.get(f"/monitors/{monitor_id}/checks?limit=101")
 
     assert missing.status_code == 404
+    assert hidden.status_code == 404
     assert missing.json()["detail"] == "Monitor not found"
     assert too_many.status_code == 422
     assert page.status_code == 200
@@ -212,5 +216,6 @@ def test_check_history_is_newest_first_and_paginated(
     assert body["total"] == 3
     assert [row["ok"] for row in body["checks"]] == [True, False]
     assert "url" not in body["checks"][0]
+    assert "error" not in body["checks"][1]
     assert rest.json()["checks"][0]["ok"] is True
     assert len(rest.json()["checks"]) == 1

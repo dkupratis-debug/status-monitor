@@ -54,7 +54,6 @@ export type CheckRow = {
   ok: boolean
   status_code: number | null
   latency_ms: number | null
-  error: string | null
 }
 
 export type CheckPage = {

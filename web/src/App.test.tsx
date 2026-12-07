@@ -45,7 +45,6 @@ const checks: CheckPage = {
       ok: true,
       status_code: 200,
       latency_ms: 42,
-      error: null,
     },
     {
       id: 1,
@@ -53,7 +52,6 @@ const checks: CheckPage = {
       ok: false,
       status_code: 503,
       latency_ms: 10,
-      error: 'HTTP 503',
     },
   ],
 }
@@ -386,6 +384,7 @@ test('shows demo sign-in details in Admin and logs in and out', async () => {
         return json(noIncidents)
       }
       if (path.endsWith('/monitors')) {
+        expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer token-1')
         return json([])
       }
       return json(checks)
