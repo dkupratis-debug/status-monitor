@@ -10,6 +10,7 @@ export type StatusMonitor = {
   name: string
   host: string | null
   state: MonitorState
+  last_checked_at?: string | null
   latency_ms: number | null
   uptime_24h: number | null
   uptime_7d: number | null
@@ -53,7 +54,6 @@ export type CheckRow = {
   ok: boolean
   status_code: number | null
   latency_ms: number | null
-  error: string | null
 }
 
 export type CheckPage = {

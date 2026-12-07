@@ -130,15 +130,22 @@ def test_status_uptime_windows_and_no_data(client: TestClient, engine: object) -
     assert by_name["API"]["host"] == "api.example"
     assert "secret" not in response.text
     assert by_name["API"]["state"] == "up"
+    assert datetime.fromisoformat(by_name["API"]["last_checked_at"]) == (
+        moment - timedelta(hours=1)
+    )
     assert by_name["API"]["latency_ms"] == 40
     # Four checks are inside 24 hours (three ok). The 24h30s check is not.
     assert by_name["API"]["uptime_24h"] == 75.0
     assert by_name["API"]["uptime_7d"] == 80.0
     assert by_name["Quiet"]["state"] == "unknown"
+    assert by_name["Quiet"]["last_checked_at"] is None
     assert by_name["Quiet"]["latency_ms"] is None
     assert by_name["Quiet"]["uptime_24h"] is None
     assert by_name["Quiet"]["uptime_7d"] is None
     assert by_name["Old"]["state"] == "down"
+    assert datetime.fromisoformat(by_name["Old"]["last_checked_at"]) == (
+        moment - timedelta(days=8)
+    )
     assert by_name["Old"]["latency_ms"] == 90
     assert by_name["Old"]["uptime_24h"] is None
     assert by_name["Old"]["uptime_7d"] is None
@@ -176,7 +183,8 @@ def test_check_history_is_newest_first_and_paginated(
     assert isinstance(engine, Engine)
     with Session(engine) as session:
         monitor = Monitor(name="API", url="https://api.example/")
-        session.add(monitor)
+        paused = Monitor(name="Paused", url="https://paused.example/", enabled=False)
+        session.add_all([monitor, paused])
         session.commit()
         for hours, ok in ((3, True), (2, False), (1, True)):
             session.add(
@@ -188,13 +196,16 @@ def test_check_history_is_newest_first_and_paginated(
             )
         session.commit()
         monitor_id = monitor.id
+        paused_id = paused.id
 
     missing = client.get("/monitors/999999/checks")
+    hidden = client.get(f"/monitors/{paused_id}/checks")
     page = client.get(f"/monitors/{monitor_id}/checks?limit=2&offset=0")
     rest = client.get(f"/monitors/{monitor_id}/checks?limit=2&offset=2")
     too_many = client.get(f"/monitors/{monitor_id}/checks?limit=101")
 
     assert missing.status_code == 404
+    assert hidden.status_code == 404
     assert missing.json()["detail"] == "Monitor not found"
     assert too_many.status_code == 422
     assert page.status_code == 200
@@ -205,5 +216,6 @@ def test_check_history_is_newest_first_and_paginated(
     assert body["total"] == 3
     assert [row["ok"] for row in body["checks"]] == [True, False]
     assert "url" not in body["checks"][0]
+    assert "error" not in body["checks"][1]
     assert rest.json()["checks"][0]["ok"] is True
     assert len(rest.json()["checks"]) == 1

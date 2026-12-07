@@ -11,11 +11,20 @@ import type {
   StatusMonitor,
 } from './types.ts'
 
-type Overall = 'operational' | 'partial' | 'outage' | 'unknown'
+type Overall = 'operational' | 'partial' | 'outage' | 'overdue' | 'unknown'
+type MonitorCardState = MonitorState | 'overdue'
+type TimedMonitor = StatusMonitor & {
+  lastCheckedAt: string | null
+  overdue: boolean
+}
 
-const STATE_LABEL: Record<MonitorState, string> = {
+// The scheduled workflow runs every five minutes. Allow ten minutes of delay.
+const OVERDUE_AFTER_MS = 15 * 60 * 1000
+
+const STATE_LABEL: Record<MonitorCardState, string> = {
   up: 'Up',
   down: 'Down',
+  overdue: 'Check overdue',
   unknown: 'Unknown',
 }
 
@@ -23,12 +32,13 @@ const OVERALL_LABEL: Record<Overall, string> = {
   operational: 'All systems operational',
   partial: 'Partial outage',
   outage: 'All systems down',
+  overdue: 'Checks overdue',
   unknown: 'Status unknown',
 }
 
-function overallState(monitors: StatusMonitor[]): Overall {
-  const down = monitors.filter((monitor) => monitor.state === 'down').length
-  const up = monitors.filter((monitor) => monitor.state === 'up').length
+function overallState(monitors: TimedMonitor[]): Overall {
+  const down = monitors.filter((monitor) => !monitor.overdue && monitor.state === 'down').length
+  const up = monitors.filter((monitor) => !monitor.overdue && monitor.state === 'up').length
   if (down === monitors.length) {
     return 'outage'
   }
@@ -37,6 +47,9 @@ function overallState(monitors: StatusMonitor[]): Overall {
   }
   if (up === monitors.length) {
     return 'operational'
+  }
+  if (monitors.some((monitor) => monitor.overdue)) {
+    return 'overdue'
   }
   return 'unknown'
 }
@@ -115,16 +128,16 @@ function MonitorCard({
   monitor,
   checks,
 }: {
-  monitor: StatusMonitor
+  monitor: TimedMonitor
   checks: CheckRow[] | null
 }) {
-  const latestCheck = checks?.[0]
+  const cardState = monitor.overdue ? 'overdue' : monitor.state
 
   return (
-    <article className={`card state-${monitor.state}`}>
+    <article className={`card state-${cardState}`}>
       <header className="card-header">
         <h2>{monitor.name}</h2>
-        <p className={`state ${monitor.state}`}>{STATE_LABEL[monitor.state]}</p>
+        <p className={`state ${cardState}`}>{STATE_LABEL[cardState]}</p>
       </header>
       <p className="host">{monitor.host ?? 'Host unavailable'}</p>
       <dl>
@@ -143,16 +156,21 @@ function MonitorCard({
         <div className="last-check">
           <dt>Last checked</dt>
           <dd>
-            {latestCheck === undefined ? (
-              checks === null ? 'Check time unavailable' : 'No checks yet'
+            {monitor.lastCheckedAt === null ? (
+              checks === null && monitor.last_checked_at === undefined
+                ? 'Check time unavailable'
+                : 'No checks yet'
             ) : (
-              <time dateTime={latestCheck.checked_at}>
-                {new Date(latestCheck.checked_at).toLocaleString()}
+              <time dateTime={monitor.lastCheckedAt}>
+                {new Date(monitor.lastCheckedAt).toLocaleString()}
               </time>
             )}
           </dd>
         </div>
       </dl>
+      {monitor.overdue ? (
+        <p className="last-result">Last recorded result {STATE_LABEL[monitor.state]}.</p>
+      ) : null}
       {monitor.open_incident !== null ? (
         <p>
           Incident open since{' '}
@@ -210,7 +228,8 @@ function IncidentList({
 }
 
 type LoadedPage = {
-  monitors: StatusMonitor[]
+  monitors: TimedMonitor[]
+  generatedAt: string
   history: Record<number, CheckRow[] | null>
   active: Incident[]
   recent: Incident[]
@@ -280,9 +299,26 @@ export function App() {
           incidentError = true
         }
         if (!controller.signal.aborted) {
+          const history = Object.fromEntries(pages)
+          const generated = Date.parse(status.generated_at)
           setPage({
-            monitors: status.monitors,
-            history: Object.fromEntries(pages),
+            monitors: status.monitors.map((monitor) => {
+              const lastCheckedAt =
+                monitor.last_checked_at === undefined
+                  ? history[monitor.id]?.find(
+                      (check) => Date.parse(check.checked_at) <= generated,
+                    )?.checked_at ?? null
+                  : monitor.last_checked_at
+              return {
+                ...monitor,
+                lastCheckedAt,
+                overdue:
+                  lastCheckedAt !== null
+                  && generated - Date.parse(lastCheckedAt) >= OVERDUE_AFTER_MS,
+              }
+            }),
+            generatedAt: status.generated_at,
+            history,
             active,
             recent: recentIncidents,
             incidentError,
@@ -384,9 +420,15 @@ export function App() {
               No monitors are enabled.
             </p>
           ) : (
-            <p className={`banner ${summary}`} role="status">
-              {summary === null ? '' : OVERALL_LABEL[summary]}
-            </p>
+            <div className={`banner ${summary}`} role="status">
+              <p>{summary === null ? '' : OVERALL_LABEL[summary]}</p>
+              <p className="status-as-of">
+                As of{' '}
+                <time dateTime={page.generatedAt}>
+                  {new Date(page.generatedAt).toLocaleString()}
+                </time>
+              </p>
+            </div>
           )}
           {page.incidentError ? (
             <p className="banner error" role="alert">
