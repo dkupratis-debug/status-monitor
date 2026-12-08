@@ -83,6 +83,7 @@ h2 {
 }
 
 .nav button,
+.status-retry,
 .admin-form button,
 .incidents button {
   font: inherit;
@@ -91,6 +92,11 @@ h2 {
   border-radius: 6px;
   background: #fff;
   color: #1c2430;
+}
+
+.status-retry {
+  margin-top: 0.6rem;
+  cursor: pointer;
 }
 
 .nav button[aria-pressed="true"] {

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 import { App } from './App.tsx'
 import type { CheckPage, IncidentPage, StatusResponse } from './types.ts'
@@ -59,6 +59,7 @@ const checks: CheckPage = {
 afterEach(() => {
   cleanup()
   sessionStorage.clear()
+  vi.useRealTimers()
   vi.unstubAllGlobals()
 })
 
@@ -100,6 +101,98 @@ test('shows an error when the status request fails', async () => {
   expect(await screen.findByRole('alert')).toHaveTextContent(
     'The status page could not load.',
   )
+  expect(screen.getByRole('button', { name: 'Retry' })).toBeEnabled()
+})
+
+test('times out, retries successfully, and ignores a late response', async () => {
+  vi.useFakeTimers()
+  const statusSignals: AbortSignal[] = []
+  let finishFirstStatus: (response: Response) => void = () => {}
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    if (url.endsWith('/status') && init?.signal) {
+      statusSignals.push(init.signal)
+      if (statusSignals.length === 1) {
+        return new Promise<Response>((resolve) => {
+          finishFirstStatus = resolve
+        })
+      }
+      return json(operational)
+    }
+    if (url.includes('/incidents')) {
+      return json(noIncidents)
+    }
+    return json(checks)
+  }))
+
+  render(<App />)
+  await act(async () => vi.advanceTimersByTimeAsync(59_999))
+  expect(screen.getByRole('status')).toHaveTextContent('Loading status')
+
+  await act(async () => vi.advanceTimersByTimeAsync(1))
+  expect(screen.getByRole('alert')).toHaveTextContent('Loading status took too long')
+  expect(statusSignals[0].aborted).toBe(true)
+
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+  })
+  expect(screen.getByText('All systems operational')).toBeInTheDocument()
+  expect(statusSignals).toHaveLength(2)
+  expect(statusSignals[1].aborted).toBe(false)
+
+  await act(async () => {
+    finishFirstStatus(json({ ...operational, monitors: [] }))
+  })
+  expect(screen.getByText('All systems operational')).toBeInTheDocument()
+  expect(screen.queryByText('No monitors are enabled.')).not.toBeInTheDocument()
+})
+
+test('shows the snapshot while optional history hangs and bounds that wait', async () => {
+  vi.useFakeTimers()
+  const detailSignals: AbortSignal[] = []
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    if (url.endsWith('/config')) {
+      return json({ demo_mode: false })
+    }
+    if (url.endsWith('/status')) {
+      return json({
+        ...operational,
+        monitors: [{ ...operational.monitors[0], last_checked_at: operational.generated_at }],
+      })
+    }
+    if (init?.signal) {
+      detailSignals.push(init.signal)
+    }
+    return new Promise<Response>(() => {})
+  }))
+
+  render(<App />)
+  await act(async () => vi.advanceTimersByTimeAsync(0))
+  expect(screen.getByText('All systems operational')).toBeInTheDocument()
+  expect(screen.getByText('Loading check history.')).toBeInTheDocument()
+  expect(screen.getByText('Loading incident history.')).toBeInTheDocument()
+
+  await act(async () => vi.advanceTimersByTimeAsync(10_000))
+  expect(screen.getByText('All systems operational')).toBeInTheDocument()
+  expect(screen.getByText('History unavailable.')).toBeInTheDocument()
+  expect(screen.getByRole('alert')).toHaveTextContent('Incident history could not load.')
+  expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
+  expect(detailSignals).toHaveLength(3)
+  expect(detailSignals.every((signal) => signal.aborted)).toBe(true)
+})
+
+test('cancels pending public requests when the page unmounts', () => {
+  const signals: AbortSignal[] = []
+  vi.stubGlobal('fetch', vi.fn((_url: string, init?: RequestInit) => {
+    if (init?.signal) {
+      signals.push(init.signal)
+    }
+    return new Promise<Response>(() => {})
+  }))
+
+  const { unmount } = render(<App />)
+  expect(signals).toHaveLength(2)
+  unmount()
+  expect(signals.every((signal) => signal.aborted)).toBe(true)
 })
 
 test('shows operational status, host, uptime, and recent checks', async () => {
