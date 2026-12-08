@@ -6,6 +6,7 @@ the system resolver by accident.
 """
 
 import socket
+from collections.abc import Iterator
 
 import httpx
 import pytest
@@ -170,6 +171,42 @@ def test_first_public_address_is_the_connection_target() -> None:
     assert seen[0].url.host == "8.8.8.8"
     assert seen[0].headers["host"] == "good.example"
     assert seen[0].extensions["sni_hostname"] == "good.example"
+
+
+def test_probe_closes_redirect_and_success_responses_without_reading_bodies() -> None:
+    class UnreadBody(httpx.SyncByteStream):
+        closed = False
+
+        def __iter__(self) -> Iterator[bytes]:
+            raise AssertionError("A status probe only needs the response headers")
+
+        def close(self) -> None:
+            self.closed = True
+
+    redirect_body = UnreadBody()
+    success_body = UnreadBody()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.method == "GET"
+        if request.url.path == "/start":
+            return httpx.Response(
+                302, headers={"location": "/ready"}, stream=redirect_body
+            )
+        assert request.url.path == "/ready"
+        assert redirect_body.closed
+        return httpx.Response(200, stream=success_body)
+
+    result = probe_url(
+        "https://good.example/start",
+        resolver=_mapped({"good.example": ["8.8.8.8"]}),
+        transport=httpx.MockTransport(handler),
+        allowlist=None,
+    )
+
+    assert result.ok is True
+    assert result.status_code == 200
+    assert redirect_body.closed
+    assert success_body.closed
 
 
 def test_redirect_to_a_non_http_scheme_stops() -> None:

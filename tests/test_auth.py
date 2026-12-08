@@ -53,6 +53,8 @@ def _login(client: TestClient, password: str = ADMIN_PASSWORD) -> str:
         json={"email": ADMIN_EMAIL, "password": password},
     )
     assert response.status_code == 200, response.text
+    assert response.headers["Cache-Control"] == "no-store"
+    assert response.headers["Pragma"] == "no-cache"
     body = response.json()
     assert body["token_type"] == "bearer"
     assert body["expires_in"] == 30 * 60

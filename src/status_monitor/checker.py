@@ -114,6 +114,7 @@ def probe_url(
 ) -> ProbeResult:
     """GET ``url``, following a few redirects and re-checking every hop.
 
+    Latency measures elapsed time through the final hop's response headers.
     ``resolver`` and ``transport`` exist so tests can avoid the network.
     The default resolver uses the system DNS. The default transport is httpx
     with proxy environment variables ignored.
@@ -151,12 +152,15 @@ def probe_url(
                 if resolved.sni_hostname is not None:
                     extensions["sni_hostname"] = resolved.sni_hostname
                 try:
-                    response = client.get(
+                    with client.stream(
+                        "GET",
                         resolved.pinned_url,
                         headers={"Host": resolved.host_header},
                         extensions=extensions or None,
                         timeout=httpx.Timeout(remaining),
-                    )
+                    ) as response:
+                        status = response.status_code
+                        location = response.headers.get("location")
                 except httpx.TimeoutException:
                     return _failure(started, "timed out")
                 except httpx.TransportError as exc:
@@ -164,7 +168,6 @@ def probe_url(
                         started,
                         f"connection failed: {type(exc).__name__}",
                     )
-                status = response.status_code
                 if status not in _REDIRECT_STATUSES:
                     if 200 <= status <= 299:
                         return ProbeResult(
@@ -176,7 +179,6 @@ def probe_url(
                     return _failure(started, f"HTTP {status}", status)
                 if followed >= max_redirects:
                     return _failure(started, "too many redirects", status)
-                location = response.headers.get("location")
                 if location is None or location.strip() == "":
                     return _failure(started, "redirect is missing a location", status)
                 followed += 1

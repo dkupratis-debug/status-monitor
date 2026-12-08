@@ -1,6 +1,6 @@
 """Admin login."""
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
@@ -32,6 +32,7 @@ class TokenResponse(BaseModel):
 @router.post("/login", response_model=TokenResponse)
 def login(
     request: Request,
+    response: Response,
     body: LoginRequest,
     session: DbSession,
 ) -> TokenResponse:
@@ -55,6 +56,8 @@ def login(
     password_ok = verify_password(body.password, hashed)
     if user is None or not password_ok:
         raise HTTPException(status_code=401, detail="Incorrect email or password")
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Pragma"] = "no-cache"
     return TokenResponse(
         access_token=create_access_token(user.email),
         token_type="bearer",
