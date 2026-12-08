@@ -41,7 +41,7 @@ flowchart LR
   api --> targets
 ```
 
-The static page is built in `web/` and published at `/status-monitor/`. It calls the API with `VITE_API_BASE_URL`. Every five minutes, GitHub Actions posts to the API. The API probes the enabled monitors, writes checks and incidents, and serves the public summary. Render's free instance sleeps when it is idle. The workflow waits and retries once so a cold start can finish.
+The static page is built in `web/` and published at `/status-monitor/`. It calls the API with `VITE_API_BASE_URL`. GitHub Actions requests a run every five minutes, at minutes 03, 08, and so on through 58. The workflow waits for the public health endpoint, then sends one authenticated check request. The API probes the enabled monitors, writes checks and incidents, and serves the public summary.
 
 ## Stack
 
@@ -176,8 +176,8 @@ There is no Render cron service. The schedule is the GitHub Actions workflow.
 
 ## Limitations
 
-- A Render free web service sleeps after a period without traffic. The first request after that waits for the process to start. The check workflow uses a 60 second timeout and, on failure, waits 20 seconds and tries once more. A cold start longer than that fails the run until the next one.
-- GitHub's five-minute cron is not a clock. Runs can start late, or be skipped when Actions is delayed or disabled.
+- Render's free service sleeps after a period without traffic. The workflow waits for up to six health checks. A healthy response means the process is serving. The separate check request also needs the database. The workflow sends that request once because a timeout can occur after results have been saved.
+- GitHub Actions may delay or drop scheduled runs. The dashboard shows the last recorded observation and flags checks as overdue at 15 minutes. For a fresh pass when needed, a maintainer can open **Actions → Run checks → Run workflow**.
 - The login rate limit lives in the memory of one process. A restart clears it. A second instance would not share it. This deploy is one free instance.
 - The public status page uses `GET /status`, which returns hosts only. The admin monitor list returns full URLs after authentication.
 - Demo mode is a public login with a published password. Do not use it for data you need to keep private.
