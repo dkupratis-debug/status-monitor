@@ -2,8 +2,8 @@ name: Run checks
 
 on:
   schedule:
-    # Every 5 minutes. GitHub may start the run later than the clock time.
-    - cron: "*/5 * * * *"
+    # Keep five-minute spacing and avoid the top-of-hour queue.
+    - cron: "3-58/5 * * * *"
   workflow_dispatch:
 
 # This job only calls the deployed API. It does not read the repository.
@@ -15,8 +15,9 @@ concurrency:
 
 jobs:
   run:
-    name: POST /internal/run-checks
+    name: Run monitor checks
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Skip when the API secret is missing
         id: gate
@@ -31,24 +32,38 @@ jobs:
             echo "skip=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Run checks
+      - name: Wait for the API to be ready
+        if: steps.gate.outputs.skip != 'true'
+        env:
+          API_URL: ${{ secrets.STATUS_MONITOR_API_URL }}
+        run: |
+          set -eu
+          healthy='^[[:space:]]*\{[[:space:]]*"status"[[:space:]]*:[[:space:]]*"ok"[[:space:]]*\}[[:space:]]*$'
+          for attempt in {1..6}; do
+            if response=$(curl --fail --silent --show-error \
+              --connect-timeout 10 --max-time 15 "${API_URL%/}/health") &&
+              [[ "$response" =~ $healthy ]]; then
+              echo "API ready on attempt $attempt"
+              exit 0
+            fi
+            if [[ "$attempt" -lt 6 ]]; then
+              sleep 10
+            fi
+          done
+          echo "::error::API readiness timed out. The check request was not sent."
+          exit 1
+
+      - name: Record one check pass
         if: steps.gate.outputs.skip != 'true'
         env:
           API_URL: ${{ secrets.STATUS_MONITOR_API_URL }}
           TOKEN: ${{ secrets.RUN_CHECKS_TOKEN }}
         run: |
           set -eu
-          url="${API_URL%/}/internal/run-checks"
-          post() {
-            curl --fail-with-body --silent --show-error \
-              --max-time 60 \
-              --request POST \
-              --header "X-Run-Checks-Token: ${TOKEN}" \
-              "$url"
-          }
-          if ! post; then
-            echo "First attempt failed. Waiting 20s for a cold start, then retrying once."
-            sleep 20
-            post
-          fi
-          echo
+          # A timed-out POST may already have committed results.
+          curl --fail --silent --show-error \
+            --connect-timeout 10 --max-time 90 \
+            --request POST \
+            --header "X-Run-Checks-Token: ${TOKEN}" \
+            --write-out '\nHTTP %{http_code}, first byte %{time_starttransfer}s, total %{time_total}s\n' \
+            "${API_URL%/}/internal/run-checks"
