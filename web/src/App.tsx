@@ -1,6 +1,12 @@
 import { useEffect, useState } from 'react'
 import { Admin } from './Admin.tsx'
-import { fetchConfig, fetchIncidents, fetchRecentChecks, fetchStatus } from './api.ts'
+import {
+  fetchConfig,
+  fetchIncidents,
+  fetchRecentChecks,
+  fetchStatus,
+  requestWithDeadline,
+} from './api.ts'
 import { Login } from './Login.tsx'
 import { clearToken, readToken, saveToken } from './session.ts'
 import type {
@@ -9,6 +15,7 @@ import type {
   MonitorState,
   PublicConfig,
   StatusMonitor,
+  StatusResponse,
 } from './types.ts'
 
 type Overall = 'operational' | 'partial' | 'outage' | 'overdue' | 'unknown'
@@ -20,6 +27,9 @@ type TimedMonitor = StatusMonitor & {
 
 // The scheduled workflow runs every five minutes. Allow ten minutes of delay.
 const OVERDUE_AFTER_MS = 15 * 60 * 1000
+// A free Render instance can take close to a minute to wake up.
+const STATUS_TIMEOUT_MS = 60_000
+const DETAILS_TIMEOUT_MS = 10_000
 
 const STATE_LABEL: Record<MonitorCardState, string> = {
   up: 'Up',
@@ -97,7 +107,10 @@ function checkLabel(check: CheckRow): string {
   return check.ok ? `Up, ${when}` : `Down, ${when}`
 }
 
-function HistoryBar({ checks }: { checks: CheckRow[] | null }) {
+function HistoryBar({ checks }: { checks: CheckRow[] | null | undefined }) {
+  if (checks === undefined) {
+    return <p className="muted">Loading check history.</p>
+  }
   if (checks === null) {
     return <p className="muted">History unavailable.</p>
   }
@@ -129,7 +142,7 @@ function MonitorCard({
   checks,
 }: {
   monitor: TimedMonitor
-  checks: CheckRow[] | null
+  checks: CheckRow[] | null | undefined
 }) {
   const cardState = monitor.overdue ? 'overdue' : monitor.state
 
@@ -230,10 +243,28 @@ function IncidentList({
 type LoadedPage = {
   monitors: TimedMonitor[]
   generatedAt: string
+  detailsPending: boolean
   history: Record<number, CheckRow[] | null>
   active: Incident[]
   recent: Incident[]
   incidentError: boolean
+}
+
+function timedMonitors(status: StatusResponse, history: LoadedPage['history']): TimedMonitor[] {
+  const generated = Date.parse(status.generated_at)
+  return status.monitors.map((monitor) => {
+    const lastCheckedAt =
+      monitor.last_checked_at === undefined
+        ? history[monitor.id]?.find((check) => Date.parse(check.checked_at) <= generated)
+          ?.checked_at ?? null
+        : monitor.last_checked_at
+    return {
+      ...monitor,
+      lastCheckedAt,
+      overdue:
+        lastCheckedAt !== null && generated - Date.parse(lastCheckedAt) >= OVERDUE_AFTER_MS,
+    }
+  })
 }
 
 export function App() {
@@ -242,10 +273,11 @@ export function App() {
   const [config, setConfig] = useState<PublicConfig | null>(null)
   const [view, setView] = useState<'status' | 'admin'>('status')
   const [token, setToken] = useState<string | null>(() => readToken())
+  const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
     const controller = new AbortController()
-    fetchConfig(controller.signal)
+    requestWithDeadline(controller.signal, STATUS_TIMEOUT_MS, fetchConfig)
       .then((body) => {
         if (!controller.signal.aborted && body.demo_mode === true) {
           setConfig(body)
@@ -255,23 +287,39 @@ export function App() {
     return () => {
       controller.abort()
     }
-  }, [])
+  }, [attempt])
 
   useEffect(() => {
     const controller = new AbortController()
 
     async function load() {
       try {
-        const status = await fetchStatus(controller.signal)
-        const pages = await Promise.all(
+        const status = await requestWithDeadline(controller.signal, STATUS_TIMEOUT_MS, fetchStatus)
+        if (controller.signal.aborted) {
+          return
+        }
+        // Current snapshots include check times. Older responses need history for freshness.
+        if (status.monitors.every((monitor) => monitor.last_checked_at !== undefined)) {
+          setPage({
+            monitors: timedMonitors(status, {}),
+            generatedAt: status.generated_at,
+            detailsPending: true,
+            history: {},
+            active: [],
+            recent: [],
+            incidentError: false,
+          })
+        }
+        const pages = Promise.all(
           status.monitors.map(async (monitor) => {
             try {
-              const recent = await fetchRecentChecks(monitor.id, controller.signal)
+              const recent = await requestWithDeadline(
+                controller.signal,
+                DETAILS_TIMEOUT_MS,
+                (signal) => fetchRecentChecks(monitor.id, signal),
+              )
               return [monitor.id, recent.checks] as const
-            } catch (reason) {
-              if (controller.signal.aborted) {
-                throw reason
-              }
+            } catch {
               return [monitor.id, null] as const
             }
           }),
@@ -281,8 +329,12 @@ export function App() {
         let incidentError = false
         try {
           const [openPage, recentPage] = await Promise.all([
-            fetchIncidents('state=open&limit=100', controller.signal),
-            fetchIncidents('limit=20', controller.signal),
+            requestWithDeadline(controller.signal, DETAILS_TIMEOUT_MS, (signal) =>
+              fetchIncidents('state=open&limit=100', signal),
+            ),
+            requestWithDeadline(controller.signal, DETAILS_TIMEOUT_MS, (signal) =>
+              fetchIncidents('limit=20', signal),
+            ),
           ])
           if (
             !Array.isArray(openPage.incidents) ||
@@ -292,32 +344,15 @@ export function App() {
           }
           active = openPage.incidents
           recentIncidents = recentPage.incidents
-        } catch (reason) {
-          if (controller.signal.aborted) {
-            throw reason
-          }
+        } catch {
           incidentError = true
         }
+        const history = Object.fromEntries(await pages)
         if (!controller.signal.aborted) {
-          const history = Object.fromEntries(pages)
-          const generated = Date.parse(status.generated_at)
           setPage({
-            monitors: status.monitors.map((monitor) => {
-              const lastCheckedAt =
-                monitor.last_checked_at === undefined
-                  ? history[monitor.id]?.find(
-                      (check) => Date.parse(check.checked_at) <= generated,
-                    )?.checked_at ?? null
-                  : monitor.last_checked_at
-              return {
-                ...monitor,
-                lastCheckedAt,
-                overdue:
-                  lastCheckedAt !== null
-                  && generated - Date.parse(lastCheckedAt) >= OVERDUE_AFTER_MS,
-              }
-            }),
+            monitors: timedMonitors(status, history),
             generatedAt: status.generated_at,
+            detailsPending: false,
             history,
             active,
             recent: recentIncidents,
@@ -328,10 +363,11 @@ export function App() {
         if (controller.signal.aborted) {
           return
         }
-        if (reason instanceof DOMException && reason.name === 'AbortError') {
-          return
-        }
-        setError('The status page could not load.')
+        setError(
+          reason instanceof DOMException && reason.name === 'TimeoutError'
+            ? 'Loading status took too long. The service may be starting up.'
+            : 'The status page could not load.',
+        )
       }
     }
 
@@ -339,7 +375,7 @@ export function App() {
     return () => {
       controller.abort()
     }
-  }, [])
+  }, [attempt])
 
   const summary = page === null || page.monitors.length === 0 ? null : overallState(page.monitors)
 
@@ -406,9 +442,19 @@ export function App() {
         )
       ) : null}
       {view === 'admin' ? null : error !== null ? (
-        <p className="banner error" role="alert">
-          {error}
-        </p>
+        <div className="banner error">
+          <p role="alert">{error}</p>
+          <button
+            className="status-retry"
+            type="button"
+            onClick={() => {
+              setError(null)
+              setAttempt((value) => value + 1)
+            }}
+          >
+            Retry
+          </button>
+        </div>
       ) : page === null ? (
         <p className="banner loading" role="status">
           Loading status
@@ -430,7 +476,9 @@ export function App() {
               </p>
             </div>
           )}
-          {page.incidentError ? (
+          {page.detailsPending ? (
+            <p className="muted" role="status">Loading incident history.</p>
+          ) : page.incidentError ? (
             <p className="banner error" role="alert">
               Incident history could not load.
             </p>
@@ -452,7 +500,7 @@ export function App() {
                 <MonitorCard
                   key={monitor.id}
                   monitor={monitor}
-                  checks={page.history[monitor.id] ?? null}
+                  checks={page.detailsPending ? undefined : page.history[monitor.id] ?? null}
                 />
               ))}
             </section>

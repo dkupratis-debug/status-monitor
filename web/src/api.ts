@@ -12,6 +12,33 @@ export function apiUrl(path: string): string {
   return `${apiBaseUrl()}${path}`
 }
 
+export async function requestWithDeadline<T>(
+  parent: AbortSignal,
+  durationMs: number,
+  request: (signal: AbortSignal) => Promise<T>,
+): Promise<T> {
+  if (parent.aborted) {
+    throw parent.reason
+  }
+  const controller = new AbortController()
+  const abort = () => controller.abort(parent.reason)
+  parent.addEventListener('abort', abort, { once: true })
+  const timeout = setTimeout(() => {
+    controller.abort(new DOMException('Request timed out.', 'TimeoutError'))
+  }, durationMs)
+  try {
+    const cancelled = new Promise<never>((_, reject) => {
+      controller.signal.addEventListener('abort', () => reject(controller.signal.reason), {
+        once: true,
+      })
+    })
+    return await Promise.race([request(controller.signal), cancelled])
+  } finally {
+    clearTimeout(timeout)
+    parent.removeEventListener('abort', abort)
+  }
+}
+
 async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
   const response = await fetch(apiUrl(path), { signal })
   if (!response.ok) {
