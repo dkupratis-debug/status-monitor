@@ -28,7 +28,11 @@ Those values are published on purpose. They are not a private credential. The de
 ## Reading the dashboard
 
 - **Check log** shows the latest 24 observations for a service, newest first, with HTTP responses and latency. Each bar represents one observation. A striped bar marks a failure.
-- **Uptime** is the share of recorded checks that passed in each window. One successful check can give 100% even when there are long gaps between runs.
+- **Cards** show the number of checks behind each uptime figure. One successful check can give 100% even when there are long gaps between runs.
+- **Timeline** compares up to 24 recent checks per service. Select a block to see the local time range and the latest failure or success. The 24-hour view uses three-hour blocks and the seven-day view uses 24-hour blocks, both ending at the snapshot time.
+- A dash marks a period with no checks. An ellipsis marks a gap in the available log when the full count cannot be confirmed. A failed check and an empty period mean different things.
+- **API read** measures how long this browser took to retrieve the status summary. Each service card shows the separate latency of its last probe.
+- The **moon** and **sun** controls change the train scene. Pause stops the animation. The scene also respects reduced motion.
 - **Checks overdue** means at least 15 minutes have passed since a check. The page updates the ages even when left open. A missing check time gives an unknown result.
 - **Refresh** reads stored results. If the request fails, the last snapshot stays visible with a warning and a retry button. A maintainer can collect new results through [Run checks](https://github.com/dkupratis-debug/status-monitor/actions/workflows/run-checks.yml) using **Run workflow**.
 - **Replay an incident** runs entirely in the browser. The example uses the default two-failure threshold. It never contacts a target or writes an incident.
@@ -80,7 +84,7 @@ The static page is built in `web/` and published at `/status-monitor/`. It calls
 | `PATCH` | `/incidents/{id}` | Admin JWT | Set notes and optionally resolve. |
 | `POST` | `/internal/run-checks` | `X-Run-Checks-Token` | Probe enabled monitors. Returns counts only. |
 
-`GET /status` returns `up`, `down`, or `unknown`. Uptime is a percentage to one decimal, or null when that window has no checks. The host has no userinfo, port, path, or query. Admins can read the stored target URL with `GET /monitors`. Use public targets in the shared demo.
+`GET /status` returns `up`, `down`, or `unknown`. Uptime is a percentage to one decimal, or null when that window has no checks. The `checks_24h` and `checks_7d` fields give the full sample sizes used in those percentages, even if the log shows fewer checks. The host has no userinfo, port, path, or query. Admins can read the stored target URL with `GET /monitors`. Use public targets in the shared demo.
 
 A failed check streak of `INCIDENT_FAILURE_THRESHOLD` (default 2) opens one incident. The next success resolves it. A monitor has at most one open incident. An admin can also resolve an incident and set notes. Notes are public. The stored probe error is not.
 

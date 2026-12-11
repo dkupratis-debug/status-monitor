@@ -50,6 +50,8 @@ def read_status(session: DbSession) -> StatusRead:
             latency_ms=item.latency_ms,
             uptime_24h=item.uptime_24h,
             uptime_7d=item.uptime_7d,
+            checks_24h=item.checks_24h,
+            checks_7d=item.checks_7d,
             open_incident=(
                 None
                 if item.open_incident is None

@@ -42,6 +42,8 @@ class StatusMonitorRead(BaseModel):
     latency_ms: int | None
     uptime_24h: float | None
     uptime_7d: float | None
+    checks_24h: int
+    checks_7d: int
     open_incident: OpenIncidentRead | None
 
 

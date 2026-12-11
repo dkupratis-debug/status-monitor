@@ -14,6 +14,8 @@ export type StatusMonitor = {
   latency_ms: number | null
   uptime_24h: number | null
   uptime_7d: number | null
+  checks_24h?: number
+  checks_7d?: number
   open_incident: OpenIncident | null
 }
 

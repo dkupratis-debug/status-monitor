@@ -1,25 +1,46 @@
 import { useState } from 'react'
 import './scene.css'
 
+function NightSky() {
+  return (
+    <g>
+      <radialGradient id="moonlight">
+        <stop stopColor="#bbebff" stopOpacity=".55" />
+        <stop offset="1" stopColor="#94cdff" stopOpacity="0" />
+      </radialGradient>
+      <g stroke="#daf4ff" strokeLinecap="round">
+        <path opacity=".68" strokeWidth="1.6"
+          d="M212 62h.1M260 26h.1M282 54h.1M303 38h.1M325 52h.1M356 24h.1M388 59h.1M407 30h.1M425 83h.1M466 21h.1M554 54h.1M575 28h.1M593 48h.1M611 16h.1" />
+        <path strokeWidth="2.5" d="M299 19h.1M345 72h.1M409 57h.1M443 41h.1M492 26h.1M566 74h.1M589 14h.1" />
+      </g>
+      <path fill="#e1faff" d="M361 37l1.5 6 5 1-5 1-1.5 6-1.5-6-5-1 5-1ZM459 54l1 5 4 1-4 1-1 5-1-5-4-1 4-1Z" />
+      <circle cx="507" cy="76" r="76" fill="url(#moonlight)" />
+      <path d="M512 54A23 23 0 1 0 526 88A24 24 0 0 1 512 54Z" fill="#fff6ce" />
+    </g>
+  )
+}
+
 // A side view of a narrow-gauge steam train in the San Juans.
 // The camera follows the engine. Move the bridge one span per cycle.
 export function RailScene() {
   const [paused, setPaused] = useState(false)
+  const [night, setNight] = useState(false)
+  const switchScene = night ? 'Show daytime train' : 'Show nighttime train'
   return (
     <div className={paused ? 'scene paused' : 'scene'}>
       <svg className="panorama" viewBox="0 0 620 280" aria-hidden="true" preserveAspectRatio="xMaxYMax slice">
         <defs>
           <linearGradient id="sky" x2="0" y2="1">
-            <stop stopColor="#167076" />
-            <stop offset=".43" stopColor="#8ec0ac" />
-            <stop offset=".73" stopColor="#fde6b2" />
+            <stop stopColor={night ? '#081831' : '#167076'} />
+            <stop offset=".43" stopColor={night ? '#284779' : '#8ec0ac'} />
+            <stop offset=".73" stopColor={night ? '#947694' : '#fde6b2'} />
           </linearGradient>
           <linearGradient id="mist">
             <stop stopColor="#0d3038" />
             <stop offset=".45" stopColor="#0d3038" stopOpacity="0" />
           </linearGradient>
           <linearGradient id="beam">
-            <stop stopColor="#ffe196" stopOpacity=".75" />
+            <stop stopColor="#ffe196" stopOpacity={night ? 1 : .75} />
             <stop offset="1" stopColor="#ffe196" stopOpacity="0" />
           </linearGradient>
           <g id="pine">
@@ -38,7 +59,7 @@ export function RailScene() {
             <path d="M0 0 41 45 82 0" fill="none" stroke="#407676" strokeWidth="1.4" />
           </pattern>
           <pattern id="windows" width="14" height="26" patternUnits="userSpaceOnUse" y="167">
-            <rect width="10" height="16" x="2" y="3" rx="1" fill="#ffd27d" />
+            <rect width="10" height="16" x="2" y="3" rx="1" fill={night ? '#fff3a9' : '#ffd27d'} />
             <path d="M2 7H12M7 3V19" stroke="#905b31" />
           </pattern>
           <g id="wheel">
@@ -58,27 +79,31 @@ export function RailScene() {
           </g>
         </defs>
         <path d="M0 0H620V280H0Z" fill="url(#sky)" />
-        <circle cx="462" cy="105" r="55" fill="#ffe3a1" />
-        <g fill="none" stroke="#ffdf99" opacity=".52">
-          <circle cx="462" cy="105" r="63" />
-          <circle cx="462" cy="105" r="75" strokeDasharray="1 5" strokeWidth="2" />
-        </g>
-        <g stroke="#cbe7d3" fill="none" strokeLinecap="round" opacity=".68">
+        {night ? <NightSky /> : (
+          <g>
+            <circle cx="462" cy="105" r="55" fill="#ffe3a1" />
+            <g fill="none" stroke="#ffdf99" opacity=".52">
+              <circle cx="462" cy="105" r="63" />
+              <circle cx="462" cy="105" r="75" strokeDasharray="1 5" strokeWidth="2" />
+            </g>
+          </g>
+        )}
+        <g stroke="#cbe7d3" fill="none" strokeLinecap="round" opacity={night ? .22 : .68}>
           <path d="M180 46H310L277 44 254 40H232L209 45M507 83H597L573 80H550L542 83M355 69H425L400 67H379" />
           <path d="M379 37h6m-3-3v6m158-16h6m-3-3v6m-226 4h4m-2-2v4" />
         </g>
-        <path fill="#5a9993" d="M0 138 154 48 190 95 218 76 299 138 369 82 409 116 468 93 514 125 607 53 620 90V280H0Z" />
-        <path fill="#336f73" d="M0 174 165 92 212 116 294 54 317 76 328 74 414 145 437 132 472 160 547 91 564 95 608 48 630 68V280H0Z" />
-        <path fill="#c1dbc6" d="M242 94 294 54 317 76 328 74 369 108 329 85 334 96 299 75 280 100 284 79ZM518 118 547 91 564 95 608 48 629 68 606 61 586 91 589 78 566 107 551 99Z" />
-        <path fill="#235760" d="m0 123 174-50 99 81 50-40 73 51 49-20 45 27 130-75v183H0Z" />
-        <g fill="#194751">
+        <path fill={night ? '#546598' : '#5a9993'} d="M0 138 154 48 190 95 218 76 299 138 369 82 409 116 468 93 514 125 607 53 620 90V280H0Z" />
+        <path fill={night ? '#334c79' : '#336f73'} d="M0 174 165 92 212 116 294 54 317 76 328 74 414 145 437 132 472 160 547 91 564 95 608 48 630 68V280H0Z" />
+        <path fill={night ? '#a7caea' : '#c1dbc6'} d="M242 94 294 54 317 76 328 74 369 108 329 85 334 96 299 75 280 100 284 79ZM518 118 547 91 564 95 608 48 629 68 606 61 586 91 589 78 566 107 551 99Z" />
+        <path fill={night ? '#1b3658' : '#235760'} d="m0 123 174-50 99 81 50-40 73 51 49-20 45 27 130-75v183H0Z" />
+        <g fill={night ? '#102744' : '#194751'}>
           {Array.from({ length: 11 }, (_, i) => (
             <use key={i} href="#grove" x={i * 60} y={[124, 118, 111, 127, 145, 152, 160, 167, 153, 135, 111][i]} />
           ))}
           <path d="M0 150 190 151 376 196 523 175 620 143V280H0Z" />
         </g>
-        <path fill="#578985" d="M0 187 249 200 389 242 620 165V280H0Z" />
-        <path fill="#315f64" d="M0 216 253 216 417 264 620 199V280H0Z" />
+        <path fill={night ? '#45628c' : '#578985'} d="M0 187 249 200 389 242 620 165V280H0Z" />
+        <path fill={night ? '#273d68' : '#315f64'} d="M0 216 253 216 417 264 620 199V280H0Z" />
         <g className="bridge">
           <rect x="0" y="205" width="710" height="80" fill="url(#truss)" />
         </g>
@@ -95,25 +120,25 @@ export function RailScene() {
           <path fill="#0c2834" d="M337 145H385V189H337ZM385 158H468Q476 160 476 174T468 188H385Z" />
           <path fill="#ea9944" d="M338 148H382V184H338Z" />
           <path d="M343 152H356V166H343ZM360 152H376V166H360Z" fill="#163844" />
-          <path d="M346 153H355V165H346ZM363 153H375V165H363Z" fill="#ffdc84" />
+          <path d="M346 153H355V165H346ZM363 153H375V165H363Z" fill={night ? '#fff5bc' : '#ffdc84'} />
           <path d="M331 146 335 139H384L390 146Z" fill="#0c2631" />
           <path d="M335 139H384M333 184H473" stroke="#ffca70" strokeWidth="2.3" />
           <text x="360" y="180" fill="#47281c" textAnchor="middle" fontSize="12" fontWeight="bold">44</text>
           <path d="M393 160V152Q393 142 406 146Q411 147 411 153V160M422 160V151Q422 141 434 145L438 151V160M450 159V140L444 128H469L463 140V159" fill="#0b2531" />
           <path d="M445 128H468M450 141H463M390 164H459M405 159V181M434 159V181M457 159V181" stroke="#df9653" strokeWidth="2.4" />
           <path d="M474 184 496 202H474Z" fill="#a85631" />
-          <path d="M483 169 614 144V195Z" fill="url(#beam)" />
+          <path d={night ? 'M483 169 620 131V201Z' : 'M483 169 614 144V195Z'} fill="url(#beam)" />
           <circle cx="478" cy="169" r="6" fill="#0b2732" />
           <circle cx="480" cy="169" r="4" fill="#ffe99b" />
           {[356, 381, 406, 431].map(x => <use key={x} href="#wheel" x={x} y="192" />)}
           <path className="rod" d="M356 192H431" stroke="#f3ce89" strokeWidth="3" strokeLinecap="round" />
-          <g fill="#f9f4d9">
+          <g fill={night ? '#b1c9e3' : '#f9f4d9'}>
             {[0, 1, 2, 3, 4, 5].map(i => (
               <circle key={i} className="steam" cx="457" cy="125" r="8" />
             ))}
           </g>
         </g>
-        <g fill="#0a2731">
+        <g fill={night ? '#06172d' : '#0a2731'}>
           <path d="M0 199 278 280H0ZM620 174 455 280H620Z" />
           <use href="#grove" transform="translate(95 174) scale(2.3)" />
           <use href="#grove" transform="translate(185 219) scale(1.52)" />
@@ -123,12 +148,25 @@ export function RailScene() {
         </g>
         <path d="M0 0H620V280H0Z" fill="url(#mist)" />
       </svg>
-      <button type="button" className="motion" aria-label={paused ? 'Play train animation' : 'Pause train animation'}
-        onClick={() => setPaused(!paused)}>
-        <svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true">
-          <path d={paused ? 'M4 2 14 8 4 14Z' : 'M3 2H7V14H3ZM9 2H13V14H9Z'} />
-        </svg>
-      </button>
+      <div className="scene-controls">
+        <button type="button" aria-label={switchScene} title={switchScene} onClick={() => setNight(!night)}>
+          <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"
+            fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+            {night ? (
+              <>
+                <circle cx="12" cy="12" r="4" />
+                <path d="M12 2V4M12 20V22M2 12H4M20 12H22M5 5 6.5 6.5M17.5 17.5 19 19M5 19 6.5 17.5M17.5 6.5 19 5" />
+              </>
+            ) : <path d="M20 15A9 9 0 0 1 9 4A9 9 0 1 0 20 15Z" />}
+          </svg>
+        </button>
+        <button type="button" className="motion" aria-label={paused ? 'Play train animation' : 'Pause train animation'}
+          onClick={() => setPaused(!paused)}>
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true">
+            <path d={paused ? 'M4 2 14 8 4 14Z' : 'M3 2H7V14H3ZM9 2H13V14H9Z'} />
+          </svg>
+        </button>
+      </div>
     </div>
   )
 }
