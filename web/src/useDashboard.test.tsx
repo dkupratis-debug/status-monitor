@@ -1,0 +1,79 @@
+import { act, cleanup, renderHook } from '@testing-library/react'
+import { afterEach, expect, test, vi } from 'vitest'
+import { useDashboard } from './useDashboard.ts'
+
+const generated = '2026-12-11T16:00:00Z'
+const checked = '2026-12-11T15:45:01Z'
+const monitor = {
+  id: 1, name: 'API', host: 'api.example.com', state: 'up', last_checked_at: checked,
+  latency_ms: 42, uptime_24h: 100, uptime_7d: 100, open_incident: null,
+}
+
+async function mount(...statuses: Response[]) {
+  vi.useFakeTimers()
+  vi.setSystemTime(new Date('2031-01-01T00:00:00Z'))
+  const fetch = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(async (url) => {
+    if (url.endsWith('/status')) return statuses.shift() ?? Response.error()
+    if (url.includes('/incidents')) return Response.json({ incidents: [] })
+    return Response.json({ checks: [
+      { id: 2, ok: false, checked_at: '2026-12-11T16:00:01Z' },
+      { id: 1, ok: true, checked_at: checked },
+    ] })
+  })
+  vi.stubGlobal('fetch', fetch)
+  const { result } = renderHook(useDashboard)
+  await act(async () => vi.advanceTimersByTimeAsync(0))
+  return { result, fetch }
+}
+
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
+
+test('expires on the exact server-based boundary without polling, even with a skewed clock', async () => {
+  const { result, fetch } = await mount(Response.json({ generated_at: generated, monitors: [monitor] }))
+  const requests = fetch.mock.calls.length
+  await act(async () => vi.advanceTimersByTimeAsync(999))
+  expect(result.current.monitors[0].overdue).toBe(false)
+  await act(async () => vi.advanceTimersByTimeAsync(1))
+  expect(result.current.monitors[0].overdue).toBe(true)
+  await act(async () => vi.advanceTimersByTimeAsync(60_000))
+  expect(result.current.now).toBe(Date.parse(generated) + 61_000)
+  expect(fetch).toHaveBeenCalledTimes(requests)
+})
+
+test('catches up on tab visibility and ignores checks newer than a legacy snapshot', async () => {
+  const legacy = { ...monitor, last_checked_at: undefined }
+  const { result, fetch } = await mount(Response.json({ generated_at: generated, monitors: [legacy] }))
+  const requests = fetch.mock.calls.length
+  expect(result.current.page?.history[1]).toHaveLength(1)
+  expect(result.current.monitors[0]).toMatchObject({ lastCheckedAt: checked, overdue: false })
+  vi.setSystemTime(Date.now() + 90_000)
+  act(() => { document.dispatchEvent(new Event('visibilitychange')) })
+  expect(result.current.monitors[0].overdue).toBe(true)
+  expect(fetch).toHaveBeenCalledTimes(requests)
+})
+
+test('keeps saved readings on failed refresh and replaces them on a successful read-only retry', async () => {
+  const recovered = { ...monitor, last_checked_at: generated }
+  const { result, fetch } = await mount(
+    Response.json({ generated_at: generated, monitors: [monitor] }),
+    new Response(null, { status: 503 }),
+    Response.json({ generated_at: generated, monitors: [recovered] }),
+  )
+  const saved = result.current.page
+  expect(saved?.history[1]).toHaveLength(1)
+  await act(async () => result.current.refresh())
+  expect(result.current.error).toBeTruthy()
+  expect(result.current.page).toBe(saved)
+  expect(result.current.busy).toBe(false)
+  await act(async () => result.current.refresh())
+  expect(result.current.error).toBeNull()
+  expect(result.current.monitors[0].lastCheckedAt).toBe(generated)
+  for (const [url, init] of fetch.mock.calls) {
+    expect(init?.method ?? 'GET').toBe('GET')
+    expect(url).not.toContain('/internal/')
+  }
+})

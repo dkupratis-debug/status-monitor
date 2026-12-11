@@ -1,36 +1,15 @@
 import { useEffect, useState } from 'react'
 import { Admin } from './Admin.tsx'
-import {
-  fetchConfig,
-  fetchIncidents,
-  fetchRecentChecks,
-  fetchStatus,
-  requestWithDeadline,
-} from './api.ts'
+import { fetchConfig, requestWithDeadline } from './api.ts'
+import { IncidentReplay } from './IncidentReplay.tsx'
 import { Login } from './Login.tsx'
+import { RailScene } from './RailScene.tsx'
 import { clearToken, readToken, saveToken } from './session.ts'
-import type {
-  CheckRow,
-  Incident,
-  MonitorState,
-  PublicConfig,
-  StatusMonitor,
-  StatusResponse,
-} from './types.ts'
+import type { CheckRow, Incident, MonitorState, PublicConfig } from './types.ts'
+import { STATUS_TIMEOUT_MS, useDashboard, type TimedMonitor } from './useDashboard.ts'
 
 type Overall = 'operational' | 'partial' | 'outage' | 'overdue' | 'unknown'
 type MonitorCardState = MonitorState | 'overdue'
-type TimedMonitor = StatusMonitor & {
-  lastCheckedAt: string | null
-  overdue: boolean
-}
-
-// The scheduled workflow runs every five minutes. Allow ten minutes of delay.
-const OVERDUE_AFTER_MS = 15 * 60 * 1000
-// A free Render instance can take close to a minute to wake up.
-const STATUS_TIMEOUT_MS = 60_000
-const DETAILS_TIMEOUT_MS = 10_000
-
 const STATE_LABEL: Record<MonitorCardState, string> = {
   up: 'Up',
   down: 'Down',
@@ -81,7 +60,7 @@ function formatLatency(value: number | null): string {
 function formatDuration(
   startedAt: string,
   resolvedAt: string | null,
-  now = Date.now(),
+  now: number,
 ): string {
   const start = Date.parse(startedAt)
   const end = resolvedAt === null ? now : Date.parse(resolvedAt)
@@ -107,63 +86,94 @@ function checkLabel(check: CheckRow): string {
   return check.ok ? `Up, ${when}` : `Down, ${when}`
 }
 
+
 function HistoryBar({ checks }: { checks: CheckRow[] | null | undefined }) {
-  if (checks === undefined) {
-    return <p className="muted">Loading check history.</p>
-  }
-  if (checks === null) {
-    return <p className="muted">History unavailable.</p>
-  }
-  if (checks.length === 0) {
-    return <p className="muted">No recent checks.</p>
-  }
-  const oldestFirst = [...checks].reverse()
-  const succeeded = oldestFirst.filter((check) => check.ok).length
+  if (checks === undefined) return <p className="muted">Loading check history.</p>
+  if (checks === null) return <p className="muted">History unavailable.</p>
+  if (checks.length === 0) return <p className="muted">No recent checks.</p>
+  const succeeded = checks.filter((check) => check.ok).length
   return (
     <div className="history-block">
-      <p className="history-summary">
-        {succeeded} of {oldestFirst.length} recent checks succeeded.
-      </p>
       <ol className="history" aria-label="Recent checks, oldest first">
-        {oldestFirst.map((check) => (
-          <li key={check.id}>
-            <span className={check.ok ? 'tick up' : 'tick down'}>
-              <span className="visually-hidden">{checkLabel(check)}</span>
-            </span>
+        {[...checks].reverse().map((check) => (
+          <li key={check.id} className={check.ok ? 'tick up' : 'tick down'} title={checkLabel(check)}>
+            <span className="visually-hidden">{checkLabel(check)}</span>
           </li>
         ))}
       </ol>
+      <details className="log">
+        <summary>
+          <span>{succeeded} of {checks.length} recent checks succeeded.</span>
+          <strong>Check log</strong>
+        </summary>
+        <div className="table-scroll" tabIndex={0} role="region" aria-label="Check log">
+          <table>
+            <caption>Newest first · Local time</caption>
+            <thead><tr><th>Time</th><th>HTTP</th><th>Latency</th></tr></thead>
+            <tbody>
+              {checks.map((check) => (
+                <tr key={check.id}>
+                  <td>
+                    <time dateTime={check.checked_at}>
+                      {new Date(check.checked_at).toLocaleString(undefined, {
+                        month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit',
+                      })}
+                    </time>
+                  </td>
+                  <td className={check.ok ? 'success' : 'failure'}>
+                    {check.ok ? '✓' : '×'} {check.status_code ?? '—'}
+                    <span className="visually-hidden">{check.ok ? 'Passed' : 'Failed'}</span>
+                  </td>
+                  <td>{check.latency_ms === null ? '—' : check.latency_ms + ' ms'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </details>
     </div>
   )
+}
+
+function relativeAge(timestamp: string, now: number) {
+  const minutes = Math.floor((now - Date.parse(timestamp)) / 60_000)
+  if (minutes < 1) return 'Just now'
+  if (minutes < 60) return minutes + ' min ago'
+  if (minutes < 1440) return Math.floor(minutes / 60) + ' hr ' + minutes % 60 + ' min ago'
+  const days = Math.floor(minutes / 1440)
+  return days === 1 ? '1 day ago' : days + ' days ago'
 }
 
 function MonitorCard({
   monitor,
   checks,
+  now,
 }: {
+  now: number
   monitor: TimedMonitor
   checks: CheckRow[] | null | undefined
 }) {
   const cardState = monitor.overdue ? 'overdue' : monitor.state
+  const lastResult = monitor.state === 'up' ? 'The last check passed.'
+    : monitor.state === 'down' ? 'The last check failed.' : 'Last result unknown.'
 
   return (
     <article className={`card state-${cardState}`}>
       <header className="card-header">
-        <h2>{monitor.name}</h2>
+        <div><h2>{monitor.name}</h2><p className="host">{monitor.host ?? 'Host unavailable'}</p></div>
         <p className={`state ${cardState}`}>{STATE_LABEL[cardState]}</p>
       </header>
-      <p className="host">{monitor.host ?? 'Host unavailable'}</p>
       <dl>
         <div>
-          <dt>Latency</dt>
+          <dt>Last latency</dt>
           <dd>{formatLatency(monitor.latency_ms)}</dd>
         </div>
         <div>
-          <dt>Uptime, 24 hours</dt>
+          <dt>24h uptime</dt>
           <dd>{formatPercent(monitor.uptime_24h)}</dd>
         </div>
         <div>
-          <dt>Uptime, 7 days</dt>
+          <dt>7d uptime</dt>
           <dd>{formatPercent(monitor.uptime_7d)}</dd>
         </div>
         <div className="last-check">
@@ -174,15 +184,18 @@ function MonitorCard({
                 ? 'Check time unavailable'
                 : 'No checks yet'
             ) : (
-              <time dateTime={monitor.lastCheckedAt}>
-                {new Date(monitor.lastCheckedAt).toLocaleString()}
-              </time>
+              <>
+                <strong>{relativeAge(monitor.lastCheckedAt, now)}</strong>
+                <time dateTime={monitor.lastCheckedAt}>
+                  {new Date(monitor.lastCheckedAt).toLocaleString()}
+                </time>
+              </>
             )}
           </dd>
         </div>
       </dl>
       {monitor.overdue ? (
-        <p className="last-result">Last recorded result {STATE_LABEL[monitor.state]}.</p>
+        <p className="last-result">{lastResult}</p>
       ) : null}
       {monitor.open_incident !== null ? (
         <p>
@@ -199,9 +212,11 @@ function MonitorCard({
 }
 
 function IncidentList({
+  now,
   incidents,
   empty,
 }: {
+  now: number
   incidents: Incident[]
   empty: string
 }) {
@@ -232,7 +247,7 @@ function IncidentList({
                 .
               </>
             )}{' '}
-            Duration {formatDuration(incident.started_at, incident.resolved_at)}.
+            Duration {formatDuration(incident.started_at, incident.resolved_at, now)}.
           </p>
         </li>
       ))}
@@ -240,46 +255,144 @@ function IncidentList({
   )
 }
 
-type LoadedPage = {
-  monitors: TimedMonitor[]
-  generatedAt: string
-  detailsPending: boolean
-  history: Record<number, CheckRow[] | null>
-  active: Incident[]
-  recent: Incident[]
-  incidentError: boolean
+function Loading() {
+  const [seconds, setSeconds] = useState(0)
+  useEffect(() => {
+    const timer = setInterval(() => setSeconds((value) => value + 1), 1000)
+    return () => clearInterval(timer)
+  }, [])
+  return (
+    <>
+      <h1 role="status">Loading status</h1>
+      <p>See which sites responded, how fast they were and when each was last checked.</p>
+      <p className="waiting">
+        <span aria-hidden="true">{seconds}s</span>
+        The first load can take a minute. Try the simulation below while you wait.
+      </p>
+    </>
+  )
 }
 
-function timedMonitors(status: StatusResponse, history: LoadedPage['history']): TimedMonitor[] {
-  const generated = Date.parse(status.generated_at)
-  return status.monitors.map((monitor) => {
-    const lastCheckedAt =
-      monitor.last_checked_at === undefined
-        ? history[monitor.id]?.find((check) => Date.parse(check.checked_at) <= generated)
-          ?.checked_at ?? null
-        : monitor.last_checked_at
-    return {
-      ...monitor,
-      lastCheckedAt,
-      overdue:
-        lastCheckedAt !== null && generated - Date.parse(lastCheckedAt) >= OVERDUE_AFTER_MS,
-    }
-  })
+function Summary({ monitors, now }: { monitors: TimedMonitor[]; now: number }) {
+  if (monitors.length === 0) {
+    return <h1 role="status">No monitors are enabled.</h1>
+  }
+  const state = overallState(monitors)
+  const stale = monitors.filter((monitor) => monitor.overdue).length
+  const newest = monitors.reduce<string | null>((latest, { lastCheckedAt }) => {
+    if (!lastCheckedAt || (latest && Date.parse(lastCheckedAt) <= Date.parse(latest))) return latest
+    return lastCheckedAt
+  }, null)
+  const unknown = monitors.some((monitor) => monitor.state === 'unknown')
+  const down = monitors.filter((monitor) => !monitor.overdue && monitor.state === 'down').length
+  return (
+    <div role="status">
+      <h1>{OVERALL_LABEL[state]}</h1>
+      {down > 0 && <p>{down === 1 ? 'One service' : down + ' services'} failed the latest check.</p>}
+      {stale === monitors.length && newest ? (
+        <p>
+          The last check ran <strong>{relativeAge(newest, now)}</strong>. After 15 minutes without
+          a new check, current availability is unknown.
+        </p>
+      ) : stale > 0 ? (
+        <p>{stale} of {monitors.length} services have no result from the past 15 minutes.</p>
+      ) : null}
+      {unknown && <p>Some services have no verified check time yet.</p>}
+      {state === 'operational' && <p>Every monitored service passed its latest check.</p>}
+    </div>
+  )
+}
+
+function Dashboard({ demo }: { demo: boolean }) {
+  const { page, monitors, now, refresh, busy, error } = useDashboard()
+  const state = error ? 'error' : page === null ? 'loading'
+    : monitors.length ? overallState(monitors) : 'unknown'
+
+  return (
+    <>
+      <section className={'banner ' + state} aria-label="Service status">
+        <RailScene />
+        <div className="intro">
+          <p className="eyebrow">{demo ? 'Status · Demo' : 'Service status'}</p>
+          {error ? (
+            <>
+              <h1>{page ? 'Showing older results' : 'Status unavailable'}</h1>
+              <p role="alert">{page ? 'Refresh failed. The results below are from the previous snapshot.' : error}</p>
+              <button className="retry" onClick={refresh}>Retry</button>
+            </>
+          ) : page ? <Summary monitors={monitors} now={now} /> : <Loading />}
+          {page && (
+            <p className="as-of">
+              Snapshot from{' '}
+              <time dateTime={page.status.generated_at}>
+                {new Date(page.status.generated_at).toLocaleString()}
+              </time>
+            </p>
+          )}
+        </div>
+      </section>
+      <IncidentReplay />
+      {page && (
+        <>
+          <div className="toolbar">
+            <div>
+              <h2>Monitored services <span>{monitors.length}</span></h2>
+              <p>Uptime is the share of recorded checks that passed. Refresh reads saved results only.</p>
+            </div>
+            {!error && (
+              <button className="refresh" disabled={busy} onClick={refresh}>
+                <svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path d="M20 11a8 8 0 1 0-1 5M20 4v7h-7" />
+                </svg>
+                {busy ? 'Refreshing…' : 'Refresh'}
+              </button>
+            )}
+          </div>
+          {monitors.length > 0 && (
+            <section className="cards" aria-label="Monitors">
+              {monitors.map((monitor) => (
+                <MonitorCard
+                  key={monitor.id}
+                  monitor={monitor}
+                  now={now}
+                  checks={page.detailsPending ? undefined : page.history[monitor.id] ?? null}
+                />
+              ))}
+            </section>
+          )}
+          {page.detailsPending ? (
+            <p className="muted" role="status">Loading incident history.</p>
+          ) : page.incidentError ? (
+            <p className="error-note" role="alert">Incident history could not load.</p>
+          ) : (
+            <div className="incident-grid">
+              <section aria-labelledby="active-incidents">
+                <h2 id="active-incidents">Active incidents</h2>
+                <IncidentList now={now} incidents={page.active} empty="No active incidents." />
+              </section>
+              <section aria-labelledby="recent-incidents">
+                <h2 id="recent-incidents">Recent incidents</h2>
+                <IncidentList now={now} incidents={page.recent} empty="No incidents yet." />
+              </section>
+            </div>
+          )}
+        </>
+      )}
+    </>
+  )
 }
 
 export function App() {
-  const [page, setPage] = useState<LoadedPage | null>(null)
-  const [error, setError] = useState<string | null>(null)
   const [config, setConfig] = useState<PublicConfig | null>(null)
   const [view, setView] = useState<'status' | 'admin'>('status')
   const [token, setToken] = useState<string | null>(() => readToken())
-  const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
+    if (config) return
     const controller = new AbortController()
     requestWithDeadline(controller.signal, STATUS_TIMEOUT_MS, fetchConfig)
       .then((body) => {
-        if (!controller.signal.aborted && body.demo_mode === true) {
+        if (!controller.signal.aborted && typeof body.demo_mode === 'boolean') {
           setConfig(body)
         }
       })
@@ -287,107 +400,16 @@ export function App() {
     return () => {
       controller.abort()
     }
-  }, [attempt])
-
-  useEffect(() => {
-    const controller = new AbortController()
-
-    async function load() {
-      try {
-        const status = await requestWithDeadline(controller.signal, STATUS_TIMEOUT_MS, fetchStatus)
-        if (controller.signal.aborted) {
-          return
-        }
-        // Current snapshots include check times. Older responses need history for freshness.
-        if (status.monitors.every((monitor) => monitor.last_checked_at !== undefined)) {
-          setPage({
-            monitors: timedMonitors(status, {}),
-            generatedAt: status.generated_at,
-            detailsPending: true,
-            history: {},
-            active: [],
-            recent: [],
-            incidentError: false,
-          })
-        }
-        const pages = Promise.all(
-          status.monitors.map(async (monitor) => {
-            try {
-              const recent = await requestWithDeadline(
-                controller.signal,
-                DETAILS_TIMEOUT_MS,
-                (signal) => fetchRecentChecks(monitor.id, signal),
-              )
-              return [monitor.id, recent.checks] as const
-            } catch {
-              return [monitor.id, null] as const
-            }
-          }),
-        )
-        let active: Incident[] = []
-        let recentIncidents: Incident[] = []
-        let incidentError = false
-        try {
-          const [openPage, recentPage] = await Promise.all([
-            requestWithDeadline(controller.signal, DETAILS_TIMEOUT_MS, (signal) =>
-              fetchIncidents('state=open&limit=100', signal),
-            ),
-            requestWithDeadline(controller.signal, DETAILS_TIMEOUT_MS, (signal) =>
-              fetchIncidents('limit=20', signal),
-            ),
-          ])
-          if (
-            !Array.isArray(openPage.incidents) ||
-            !Array.isArray(recentPage.incidents)
-          ) {
-            throw new Error('Incident response was not a list')
-          }
-          active = openPage.incidents
-          recentIncidents = recentPage.incidents
-        } catch {
-          incidentError = true
-        }
-        const history = Object.fromEntries(await pages)
-        if (!controller.signal.aborted) {
-          setPage({
-            monitors: timedMonitors(status, history),
-            generatedAt: status.generated_at,
-            detailsPending: false,
-            history,
-            active,
-            recent: recentIncidents,
-            incidentError,
-          })
-        }
-      } catch (reason) {
-        if (controller.signal.aborted) {
-          return
-        }
-        setError(
-          reason instanceof DOMException && reason.name === 'TimeoutError'
-            ? 'Loading status took too long. The service may be starting up.'
-            : 'The status page could not load.',
-        )
-      }
-    }
-
-    void load()
-    return () => {
-      controller.abort()
-    }
-  }, [attempt])
-
-  const summary = page === null || page.monitors.length === 0 ? null : overallState(page.monitors)
+  }, [config, view])
 
   return (
     <main>
       <header className="page-header">
-        <p className="eyebrow">{config?.demo_mode ? 'Status · Demo' : 'Status'}</p>
-        <h1>Service status</h1>
-        <p className="intro">
-          Enabled monitors, their latest check, and uptime from stored results.
-        </p>
-        <p className="nav">
+        <div className="brand">
+          <img width="34" height="34" src={import.meta.env.BASE_URL + 'favicon.svg'} alt="" />
+          Status Monitor
+        </div>
+        <nav className="nav" aria-label="Dashboard views">
           <button
             type="button"
             aria-pressed={view === 'status'}
@@ -414,7 +436,7 @@ export function App() {
               Log out
             </button>
           )}
-        </p>
+        </nav>
       </header>
       {view === 'admin' && config?.demo_mode ? (
         <p className="banner demo" role="status">
@@ -441,72 +463,13 @@ export function App() {
           <Admin token={token} />
         )
       ) : null}
-      {view === 'admin' ? null : error !== null ? (
-        <div className="banner error">
-          <p role="alert">{error}</p>
-          <button
-            className="status-retry"
-            type="button"
-            onClick={() => {
-              setError(null)
-              setAttempt((value) => value + 1)
-            }}
-          >
-            Retry
-          </button>
-        </div>
-      ) : page === null ? (
-        <p className="banner loading" role="status">
-          Loading status
-        </p>
-      ) : (
-        <>
-          {page.monitors.length === 0 ? (
-            <p className="banner empty" role="status">
-              No monitors are enabled.
-            </p>
-          ) : (
-            <div className={`banner ${summary}`} role="status">
-              <p>{summary === null ? '' : OVERALL_LABEL[summary]}</p>
-              <p className="status-as-of">
-                As of{' '}
-                <time dateTime={page.generatedAt}>
-                  {new Date(page.generatedAt).toLocaleString()}
-                </time>
-              </p>
-            </div>
-          )}
-          {page.detailsPending ? (
-            <p className="muted" role="status">Loading incident history.</p>
-          ) : page.incidentError ? (
-            <p className="banner error" role="alert">
-              Incident history could not load.
-            </p>
-          ) : (
-            <>
-              <section aria-labelledby="active-incidents">
-                <h2 id="active-incidents">Active incidents</h2>
-                <IncidentList incidents={page.active} empty="No active incidents." />
-              </section>
-              <section aria-labelledby="recent-incidents">
-                <h2 id="recent-incidents">Recent incidents</h2>
-                <IncidentList incidents={page.recent} empty="No incidents yet." />
-              </section>
-            </>
-          )}
-          {page.monitors.length === 0 ? null : (
-            <section className="cards" aria-label="Monitors">
-              {page.monitors.map((monitor) => (
-                <MonitorCard
-                  key={monitor.id}
-                  monitor={monitor}
-                  checks={page.detailsPending ? undefined : page.history[monitor.id] ?? null}
-                />
-              ))}
-            </section>
-          )}
-        </>
-      )}
+      {view === 'status' && <Dashboard demo={config?.demo_mode === true} />}
+      <footer>
+        <span>David Kupratis</span>
+        <a href="https://github.com/dkupratis-debug/status-monitor/actions/workflows/run-checks.yml">Check runs ↗</a>
+        <a href="https://github.com/dkupratis-debug/status-monitor">Source code ↗</a>
+        <a href="https://dkupratis-debug.github.io/">Portfolio ↗</a>
+      </footer>
     </main>
   )
 }

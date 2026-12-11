@@ -1,0 +1,74 @@
+.scene {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 60%;
+  overflow: hidden;
+}
+
+.panorama {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.scene .motion {
+  position: absolute;
+  bottom: 10px;
+  right: 10px;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: #fff;
+  background: #0b2935eb;
+  border: 1px solid #b8d6cb87;
+}
+
+.scene .motion:hover { color: #ffda88; }
+.scene .motion:focus-visible { outline-color: #fff; }
+.bridge { animation: cross 1.8s linear infinite; }
+.spokes { animation: spin-wheel 1.51s linear infinite; }
+.rod { animation: drive 1.51s linear infinite; }
+.steam {
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: puff 3.6s linear infinite;
+}
+.steam:nth-child(2) { animation-delay: -0.6s; }
+.steam:nth-child(3) { animation-delay: -1.2s; }
+.steam:nth-child(4) { animation-delay: -1.8s; }
+.steam:nth-child(5) { animation-delay: -2.4s; }
+.steam:nth-child(6) { animation-delay: -3s; }
+.paused * { animation-play-state: paused; }
+
+@keyframes cross { to { transform: translateX(-82px); } }
+@keyframes spin-wheel { to { transform: rotate(1turn); } }
+@keyframes drive {
+  from { transform: rotate(0deg) translateX(5px) rotate(0deg); }
+  to { transform: rotate(360deg) translateX(5px) rotate(-360deg); }
+}
+@keyframes puff {
+  0% { transform: translate(0, 0) scale(.5); opacity: .95; }
+  26% { transform: translate(-16px, -27px) scale(1.64); opacity: .77; }
+  57% { transform: translate(-66px, -48px) scale(2.5); opacity: .49; }
+  100% { transform: translate(-167px, -62px) scale(3.3); opacity: 0; }
+}
+
+@media (max-width: 760px) {
+  .scene { width: 100%; height: auto; top: auto; aspect-ratio: 620 / 250; }
+  .scene::before {
+    content: '';
+    position: absolute;
+    inset: 0 0 auto;
+    height: 35%;
+    background: linear-gradient(#0d3038, transparent);
+  }
+  .scene .panorama > path:last-child { opacity: .25; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .scene * { animation: none; }
+  .scene .motion { display: none; }
+}

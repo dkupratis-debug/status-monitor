@@ -1,0 +1,134 @@
+import { useState } from 'react'
+import './scene.css'
+
+// A side view of a narrow-gauge steam train in the San Juans.
+// The camera follows the engine. Move the bridge one span per cycle.
+export function RailScene() {
+  const [paused, setPaused] = useState(false)
+  return (
+    <div className={paused ? 'scene paused' : 'scene'}>
+      <svg className="panorama" viewBox="0 0 620 280" aria-hidden="true" preserveAspectRatio="xMaxYMax slice">
+        <defs>
+          <linearGradient id="sky" x2="0" y2="1">
+            <stop stopColor="#167076" />
+            <stop offset=".43" stopColor="#8ec0ac" />
+            <stop offset=".73" stopColor="#fde6b2" />
+          </linearGradient>
+          <linearGradient id="mist">
+            <stop stopColor="#0d3038" />
+            <stop offset=".45" stopColor="#0d3038" stopOpacity="0" />
+          </linearGradient>
+          <linearGradient id="beam">
+            <stop stopColor="#ffe196" stopOpacity=".75" />
+            <stop offset="1" stopColor="#ffe196" stopOpacity="0" />
+          </linearGradient>
+          <g id="pine">
+            <path d="M0 0-6 17-3 16-9 26-5 25-12 38-1 36V43H1V36L12 38 5 25 9 26 3 16 6 17Z" />
+          </g>
+          <g id="grove">
+            <use href="#pine" transform="translate(0 15) scale(.74)" />
+            <use href="#pine" transform="translate(12 2) scale(1.18)" />
+            <use href="#pine" transform="translate(26 22) scale(.65)" />
+            <use href="#pine" transform="translate(38 10)" />
+            <use href="#pine" transform="translate(51 6) scale(1.16)" />
+          </g>
+          <pattern id="truss" width="82" height="83" patternUnits="userSpaceOnUse" y="205">
+            <path d="M0 0 41 46 82 0M0 0V83M82 0V83M0 46H82M41 46 0 83M41 46 82 83"
+              stroke="#0a2933" strokeWidth="5" fill="none" />
+            <path d="M0 0 41 45 82 0" fill="none" stroke="#407676" strokeWidth="1.4" />
+          </pattern>
+          <pattern id="windows" width="14" height="26" patternUnits="userSpaceOnUse" y="167">
+            <rect width="10" height="16" x="2" y="3" rx="1" fill="#ffd27d" />
+            <path d="M2 7H12M7 3V19" stroke="#905b31" />
+          </pattern>
+          <g id="wheel">
+            <circle r="11" fill="#102833" stroke="#d2b686" strokeWidth="1.6" />
+            <g className="spokes">
+              <path d="M-10 0H10M0-10V10M-7-7 7 7M7-7-7 7" stroke="#69908d" strokeWidth="2" />
+              <circle r="3" fill="#e4b064" />
+            </g>
+          </g>
+          <g id="coach">
+            <rect x="1" y="165" width="118" height="30" fill="#a7522e" />
+            <path d="M-3 165Q-3 158 7 158H113Q123 158 123 165Z" fill="#092b36" />
+            <path d="M4 160H116M1 167H119M1 189H119" stroke="#f6b655" strokeWidth="2" />
+            <rect x="4" y="168" width="112" height="19" fill="url(#windows)" />
+            <path d="M0 195H129" stroke="#0c2934" strokeWidth="5" />
+            {[12, 24, 96, 108].map(x => <circle key={x} cx={x} cy="198" r="6" fill="#081d26" />)}
+          </g>
+        </defs>
+        <path d="M0 0H620V280H0Z" fill="url(#sky)" />
+        <circle cx="462" cy="105" r="55" fill="#ffe3a1" />
+        <g fill="none" stroke="#ffdf99" opacity=".52">
+          <circle cx="462" cy="105" r="63" />
+          <circle cx="462" cy="105" r="75" strokeDasharray="1 5" strokeWidth="2" />
+        </g>
+        <g stroke="#cbe7d3" fill="none" strokeLinecap="round" opacity=".68">
+          <path d="M180 46H310L277 44 254 40H232L209 45M507 83H597L573 80H550L542 83M355 69H425L400 67H379" />
+          <path d="M379 37h6m-3-3v6m158-16h6m-3-3v6m-226 4h4m-2-2v4" />
+        </g>
+        <path fill="#5a9993" d="M0 138 154 48 190 95 218 76 299 138 369 82 409 116 468 93 514 125 607 53 620 90V280H0Z" />
+        <path fill="#336f73" d="M0 174 165 92 212 116 294 54 317 76 328 74 414 145 437 132 472 160 547 91 564 95 608 48 630 68V280H0Z" />
+        <path fill="#c1dbc6" d="M242 94 294 54 317 76 328 74 369 108 329 85 334 96 299 75 280 100 284 79ZM518 118 547 91 564 95 608 48 629 68 606 61 586 91 589 78 566 107 551 99Z" />
+        <path fill="#235760" d="m0 123 174-50 99 81 50-40 73 51 49-20 45 27 130-75v183H0Z" />
+        <g fill="#194751">
+          {Array.from({ length: 11 }, (_, i) => (
+            <use key={i} href="#grove" x={i * 60} y={[124, 118, 111, 127, 145, 152, 160, 167, 153, 135, 111][i]} />
+          ))}
+          <path d="M0 150 190 151 376 196 523 175 620 143V280H0Z" />
+        </g>
+        <path fill="#578985" d="M0 187 249 200 389 242 620 165V280H0Z" />
+        <path fill="#315f64" d="M0 216 253 216 417 264 620 199V280H0Z" />
+        <g className="bridge">
+          <rect x="0" y="205" width="710" height="80" fill="url(#truss)" />
+        </g>
+        <path d="M0 203H620" stroke="#ffd691" strokeWidth="2" />
+        <path d="M0 207H620" stroke="#092733" strokeWidth="7" />
+        <g className="train">
+          <use href="#coach" x="1" />
+          <use href="#coach" x="130" />
+          <path fill="#102831" d="M256 191H484V197H256ZM263 167H333V190H263Z" />
+          <path fill="#bd6a37" d="M263 169H331V186H263Z" />
+          <path d="M266 172H328V183H266Z" fill="none" stroke="#ffbd62" />
+          <path d="M263 167 272 159 286 162 295 157 309 161 320 159 328 167Z" fill="#0a2430" />
+          {[276, 291, 312, 326, 460, 475].map(x => <circle key={x} cx={x} cy="197" r="6" fill="#0c222b" />)}
+          <path fill="#0c2834" d="M337 145H385V189H337ZM385 158H468Q476 160 476 174T468 188H385Z" />
+          <path fill="#ea9944" d="M338 148H382V184H338Z" />
+          <path d="M343 152H356V166H343ZM360 152H376V166H360Z" fill="#163844" />
+          <path d="M346 153H355V165H346ZM363 153H375V165H363Z" fill="#ffdc84" />
+          <path d="M331 146 335 139H384L390 146Z" fill="#0c2631" />
+          <path d="M335 139H384M333 184H473" stroke="#ffca70" strokeWidth="2.3" />
+          <text x="360" y="180" fill="#47281c" textAnchor="middle" fontSize="12" fontWeight="bold">44</text>
+          <path d="M393 160V152Q393 142 406 146Q411 147 411 153V160M422 160V151Q422 141 434 145L438 151V160M450 159V140L444 128H469L463 140V159" fill="#0b2531" />
+          <path d="M445 128H468M450 141H463M390 164H459M405 159V181M434 159V181M457 159V181" stroke="#df9653" strokeWidth="2.4" />
+          <path d="M474 184 496 202H474Z" fill="#a85631" />
+          <path d="M483 169 614 144V195Z" fill="url(#beam)" />
+          <circle cx="478" cy="169" r="6" fill="#0b2732" />
+          <circle cx="480" cy="169" r="4" fill="#ffe99b" />
+          {[356, 381, 406, 431].map(x => <use key={x} href="#wheel" x={x} y="192" />)}
+          <path className="rod" d="M356 192H431" stroke="#f3ce89" strokeWidth="3" strokeLinecap="round" />
+          <g fill="#f9f4d9">
+            {[0, 1, 2, 3, 4, 5].map(i => (
+              <circle key={i} className="steam" cx="457" cy="125" r="8" />
+            ))}
+          </g>
+        </g>
+        <g fill="#0a2731">
+          <path d="M0 199 278 280H0ZM620 174 455 280H620Z" />
+          <use href="#grove" transform="translate(95 174) scale(2.3)" />
+          <use href="#grove" transform="translate(185 219) scale(1.52)" />
+          <use href="#grove" transform="translate(527 191) scale(1.6)" />
+          <use href="#pine" transform="translate(610 102) scale(3.8)" />
+          <use href="#pine" transform="translate(582 156) scale(2.5)" />
+        </g>
+        <path d="M0 0H620V280H0Z" fill="url(#mist)" />
+      </svg>
+      <button type="button" className="motion" aria-label={paused ? 'Play train animation' : 'Pause train animation'}
+        onClick={() => setPaused(!paused)}>
+        <svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true">
+          <path d={paused ? 'M4 2 14 8 4 14Z' : 'M3 2H7V14H3ZM9 2H13V14H9Z'} />
+        </svg>
+      </button>
+    </div>
+  )
+}
