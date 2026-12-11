@@ -78,9 +78,15 @@ test('shows a loading message before the status arrives', async () => {
 
   render(<App />)
   expect(screen.getByRole('status')).toHaveTextContent('Loading status')
+  expect(screen.getByText(/first load can take a minute/)).toBeInTheDocument()
+  fireEvent.click(screen.getByText('Replay an incident'))
+  fireEvent.click(screen.getByRole('button', { name: 'Next check' }))
+  expect(screen.getByText(/First failure/)).toBeVisible()
+  expect(screen.queryByRole('article')).not.toBeInTheDocument()
 
   release()
   expect(await screen.findByText('No monitors are enabled.')).toBeInTheDocument()
+  expect(screen.getByText(/First failure/)).toBeVisible()
 })
 
 test('shows an empty state when no monitors are enabled', async () => {
@@ -215,7 +221,11 @@ test('shows operational status, host, uptime, and recent checks', async () => {
   expect(screen.getByRole('heading', { name: 'API' })).toBeInTheDocument()
   expect(screen.getByText('api.example.com')).toBeInTheDocument()
   expect(screen.getByText('Up')).toBeInTheDocument()
-  expect(screen.getByText('42 ms')).toBeInTheDocument()
+  expect(screen.getByText('Last latency').nextElementSibling).toHaveTextContent('42 ms')
+  fireEvent.click(screen.getByText('Check log'))
+  const log = within(screen.getByRole('table'))
+  expect(log.getAllByRole('row')).toHaveLength(3)
+  expect(log.getByText(/503/)).toHaveTextContent('Failed')
   expect(screen.getByText('99.5%')).toBeInTheDocument()
   expect(screen.getByText('98.0%')).toBeInTheDocument()
   expect(screen.getByText('Last checked')).toBeInTheDocument()
@@ -238,6 +248,7 @@ test('shows a partial outage and missing uptime as no data', async () => {
         name: 'Quiet',
         host: 'quiet.example.com',
         state: 'down',
+        last_checked_at: operational.generated_at,
         latency_ms: null,
         uptime_24h: null,
         uptime_7d: null,
@@ -263,7 +274,8 @@ test('shows a partial outage and missing uptime as no data', async () => {
   expect(await screen.findByText('Partial outage')).toBeInTheDocument()
   expect(screen.getByText('Down')).toBeInTheDocument()
   expect(screen.getAllByText('No data').length).toBeGreaterThan(0)
-  expect(screen.getAllByText('No checks yet')).toHaveLength(2)
+  expect(screen.getByText('No checks yet')).toBeInTheDocument()
+  expect(screen.getByText('Unknown')).toBeInTheDocument()
   expect(screen.getAllByText('No recent checks.').length).toBeGreaterThan(0)
 })
 
@@ -284,6 +296,8 @@ test('shows when the last check cannot be retrieved', async () => {
 
   render(<App />)
   expect(await screen.findByText('Check time unavailable')).toBeInTheDocument()
+  expect(screen.getByText('Status unknown')).toBeInTheDocument()
+  expect(screen.queryByText('All systems operational')).not.toBeInTheDocument()
   expect(screen.queryByText('No checks yet')).not.toBeInTheDocument()
 })
 
@@ -318,7 +332,7 @@ test.each([
   expect(status?.querySelector('time')).toHaveAttribute('datetime', operational.generated_at)
   if (overdue) {
     expect(screen.getByText('Check overdue')).toBeInTheDocument()
-    expect(screen.getByText('Last recorded result Up.')).toBeInTheDocument()
+    expect(screen.getByText('The last check passed.')).toBeInTheDocument()
     expect(screen.queryByText('All systems operational')).not.toBeInTheDocument()
   } else {
     expect(screen.queryByText('Check overdue')).not.toBeInTheDocument()
@@ -349,6 +363,7 @@ test('uses legacy history that belongs to the requested snapshot', async () => {
 
   render(<App />)
   expect(await screen.findByText('Checks overdue')).toBeInTheDocument()
+  expect(screen.getByRole('status')).toHaveTextContent('The last check ran 20 min ago.')
   expect(
     within(screen.getByRole('article')).getByText(new Date(earlier).toLocaleString()),
   ).toHaveAttribute('datetime', earlier)
@@ -421,7 +436,8 @@ test('shows active and recent incidents', async () => {
   render(<App />)
   expect(await screen.findByRole('heading', { name: 'Active incidents' })).toBeInTheDocument()
   expect(screen.getAllByText(/Ongoing/).length).toBeGreaterThan(0)
-  expect(screen.getByText(/Duration 2 hours/)).toBeInTheDocument()
+  const recent = within(screen.getByRole('region', { name: 'Recent incidents' }))
+  expect(recent.getAllByText(/Duration 2 hours/)).toHaveLength(2)
   expect(screen.getByText(/Incident open since/)).toBeInTheDocument()
 })
 
@@ -569,4 +585,40 @@ test('keeps monitor status when incident history fails', async () => {
   render(<App />)
   expect(await screen.findByText('All systems operational')).toBeInTheDocument()
   expect(screen.getByRole('alert')).toHaveTextContent('Incident history could not load.')
+})
+
+test('can pause and resume the train without reloading the dashboard', async () => {
+  const fetch = vi.fn(async (url: string) =>
+    url.includes('/incidents') ? json(noIncidents) : json({ ...operational, monitors: [] }),
+  )
+  vi.stubGlobal('fetch', fetch)
+  render(<App />)
+  await screen.findByText('No active incidents.')
+  const before = fetch.mock.calls.length
+  const pause = screen.getByRole('button', { name: 'Pause train animation' })
+  fireEvent.click(pause)
+  expect(pause.closest('.scene')).toHaveClass('paused')
+  fireEvent.click(screen.getByRole('button', { name: 'Play train animation' }))
+  expect(pause.closest('.scene')).not.toHaveClass('paused')
+  expect(fetch).toHaveBeenCalledTimes(before)
+})
+
+test('keeps the previous results visible on a failed refresh, then recovers', async () => {
+  let ready = true
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.endsWith('/status')) return ready ? json(operational) : json({}, 503)
+    if (url.includes('/incidents')) return json(noIncidents)
+    return json(checks)
+  }))
+  render(<App />)
+  await screen.findByText('All systems operational')
+  ready = false
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Refresh failed')
+  expect(screen.queryByText('All systems operational')).not.toBeInTheDocument()
+  expect(screen.getByText('api.example.com')).toBeVisible()
+  ready = true
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+  expect(await screen.findByText('All systems operational')).toBeVisible()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 })

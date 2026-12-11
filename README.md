@@ -1,6 +1,8 @@
 # status-monitor
 
-[![Walkthrough of the live status page: all systems operational, no active or recent incidents, then Example, GitHub Status, and HTTPBin with latency, 24-hour and 7-day uptime, and recent check history](docs/demo.gif)](https://dkupratis-debug.github.io/status-monitor/)
+[![Status Monitor with overdue observations, a simulated incident and expandable check logs](docs/dashboard.jpg)](https://dkupratis-debug.github.io/status-monitor/)
+
+[Open the public dashboard](https://dkupratis-debug.github.io/status-monitor/) without signing in. Choose **Replay an incident** to step through a fictional failure and recovery while the API starts. The screenshot uses recorded demo checks from December 11, 2026.
 
 [![CI](https://github.com/dkupratis-debug/status-monitor/actions/workflows/ci.yml/badge.svg)](https://github.com/dkupratis-debug/status-monitor/actions/workflows/ci.yml)
 [![Scheduled checks](https://github.com/dkupratis-debug/status-monitor/actions/workflows/run-checks.yml/badge.svg)](https://github.com/dkupratis-debug/status-monitor/actions/workflows/run-checks.yml)
@@ -22,6 +24,14 @@ With `DEMO_MODE=true`, the status page reads `GET /config` and shows the fake ac
 - Password: `demo-password`
 
 Those values are published on purpose. They are not a private credential. The demo holds at most 10 monitors. New URLs must be on `MONITOR_HOST_ALLOWLIST`. Seeded rows cannot be deleted or have their URL changed. Enable, disable, rename, and interval changes are allowed. See [Demo limits](#demo-limits).
+
+## Reading the dashboard
+
+- **Check log** shows the latest 24 observations for a service, newest first, with HTTP responses and latency. Each bar represents one observation. A striped bar marks a failure.
+- **Uptime** is the share of recorded checks that passed in each window. One successful check can give 100% even when there are long gaps between runs.
+- **Checks overdue** means at least 15 minutes have passed since a check. The page updates the ages even when left open. A missing check time gives an unknown result.
+- **Refresh** reads stored results. If the request fails, the last snapshot stays visible with a warning and a retry button. A maintainer can collect new results through [Run checks](https://github.com/dkupratis-debug/status-monitor/actions/workflows/run-checks.yml) using **Run workflow**.
+- **Replay an incident** runs entirely in the browser. The example uses the default two-failure threshold. It never contacts a target or writes an incident.
 
 ## Architecture
 

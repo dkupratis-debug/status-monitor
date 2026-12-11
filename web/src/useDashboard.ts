@@ -1,0 +1,167 @@
+import { useEffect, useState } from 'react'
+import {
+  fetchIncidents,
+  fetchRecentChecks,
+  fetchStatus,
+  requestWithDeadline,
+} from './api.ts'
+import type { CheckRow, Incident, StatusMonitor, StatusResponse } from './types.ts'
+
+export type TimedMonitor = StatusMonitor & {
+  lastCheckedAt: string | null
+  overdue: boolean
+}
+
+// Allow ten minutes of delay beyond the intended five-minute cadence.
+const OVERDUE_AFTER_MS = 15 * 60 * 1000
+export const STATUS_TIMEOUT_MS = 60_000
+const DETAILS_TIMEOUT_MS = 10_000
+
+type Snapshot = {
+  status: StatusResponse
+  receivedAt: number
+  detailsPending: boolean
+  history: Record<number, CheckRow[] | null>
+  active: Incident[]
+  recent: Incident[]
+  incidentError: boolean
+}
+
+function timedMonitors({ status, history }: Snapshot, now: number): TimedMonitor[] {
+  const generated = Date.parse(status.generated_at)
+  return status.monitors.map((monitor) => {
+    // Older API versions supplied check times only in the history response.
+    const timestamp = monitor.last_checked_at === undefined
+      ? history[monitor.id]?.[0]?.checked_at
+      : monitor.last_checked_at
+    const lastCheckedAt = timestamp && Date.parse(timestamp) <= generated ? timestamp : null
+    return {
+      ...monitor,
+      state: lastCheckedAt === null ? 'unknown' : monitor.state,
+      lastCheckedAt,
+      overdue: lastCheckedAt !== null && now - Date.parse(lastCheckedAt) >= OVERDUE_AFTER_MS,
+    }
+  })
+}
+
+// Anchor freshness to server time, even if the visitor's clock is wrong.
+// No network polling. Wake on the minute or the next overdue boundary.
+function useObservationTime(page: Snapshot | null) {
+  const [tick, setTick] = useState(0)
+  const now = page
+    ? Date.parse(page.status.generated_at) + Math.max(0, tick - page.receivedAt)
+    : 0
+
+  useEffect(() => {
+    if (!page) return
+    const update = () => setTick(Date.now())
+    const current = Date.parse(page.status.generated_at) + Math.max(0, Date.now() - page.receivedAt)
+    const next = timedMonitors(page, now).reduce((delay, monitor) => {
+      if (!monitor.lastCheckedAt || monitor.overdue) return delay
+      return Math.min(delay, Date.parse(monitor.lastCheckedAt) + OVERDUE_AFTER_MS - current)
+    }, 60_000)
+    const timer = setTimeout(update, Math.max(0, next))
+    document.addEventListener('visibilitychange', update)
+    return () => {
+      clearTimeout(timer)
+      document.removeEventListener('visibilitychange', update)
+    }
+  }, [page, now])
+  return now
+}
+
+export function useDashboard() {
+  const [page, setPage] = useState<Snapshot | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(true)
+  const [attempt, setAttempt] = useState(0)
+
+  function refresh() {
+    if (busy) return
+    setError(null)
+    setBusy(true)
+    setAttempt((value) => value + 1)
+  }
+
+  useEffect(() => {
+    const controller = new AbortController()
+    const { signal } = controller
+
+    async function load() {
+      try {
+        const status = await requestWithDeadline(signal, STATUS_TIMEOUT_MS, fetchStatus)
+        if (signal.aborted) return
+        const generated = Date.parse(status.generated_at)
+        if (!Number.isFinite(generated) || !Array.isArray(status.monitors)) {
+          throw new Error('Invalid snapshot')
+        }
+        const snapshot: Snapshot = {
+          status,
+          receivedAt: Date.now(),
+          detailsPending: true,
+          history: {},
+          active: [],
+          recent: [],
+          incidentError: false,
+        }
+        if (status.monitors.every((monitor) => monitor.last_checked_at !== undefined)) {
+          setPage(snapshot)
+        }
+        const pages = Promise.all(
+          status.monitors.map(async (monitor) => {
+            try {
+              const recent = await requestWithDeadline(
+                signal, DETAILS_TIMEOUT_MS, (child) => fetchRecentChecks(monitor.id, child),
+              )
+              // A newer check may have landed between these two API calls.
+              const checks = recent.checks.filter((check) => Date.parse(check.checked_at) <= generated)
+              return [monitor.id, checks] as const
+            } catch {
+              return [monitor.id, null] as const
+            }
+          }),
+        )
+        let active: Incident[] = []
+        let recent: Incident[] = []
+        let incidentError = false
+        try {
+          const [openPage, recentPage] = await Promise.all([
+            requestWithDeadline(signal, DETAILS_TIMEOUT_MS, (child) =>
+              fetchIncidents('state=open&limit=100', child),
+            ),
+            requestWithDeadline(signal, DETAILS_TIMEOUT_MS, (child) =>
+              fetchIncidents('limit=20', child),
+            ),
+          ])
+          if (!Array.isArray(openPage.incidents) || !Array.isArray(recentPage.incidents)) {
+            throw new Error('Incident response was not a list')
+          }
+          active = openPage.incidents
+          recent = recentPage.incidents
+        } catch {
+          incidentError = true
+        }
+        const history = Object.fromEntries(await pages)
+        if (!signal.aborted) {
+          setPage({ ...snapshot, detailsPending: false, history, active, recent, incidentError })
+        }
+      } catch (reason) {
+        if (signal.aborted) return
+        setError(
+          reason instanceof DOMException && reason.name === 'TimeoutError'
+            ? 'Loading status took too long. The service may be starting up.'
+            : 'The status page could not load.',
+        )
+      } finally {
+        if (!signal.aborted) setBusy(false)
+      }
+    }
+
+    void load()
+    return () => controller.abort()
+  }, [attempt])
+
+  const now = useObservationTime(page)
+  const monitors = page ? timedMonitors(page, now) : []
+  return { page, monitors, now, busy, error, refresh }
+}
