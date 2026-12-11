@@ -10,7 +10,7 @@
 
 A small uptime monitor and public status page. It stores monitors, check results, and incidents in PostgreSQL, probes each enabled URL on a schedule, and shows the result in a browser. It is a portfolio project: one API, one database, and a static page. There is no multi-tenant product and no claimed user base.
 
-**Live demo:** [https://dkupratis-debug.github.io/status-monitor/](https://dkupratis-debug.github.io/status-monitor/). Log in as `demo@example.com` / `demo-password`. The free backend may take about a minute to wake.
+**Live demo:** Open the [public status page](https://dkupratis-debug.github.io/status-monitor/) to see uptime and recent check history. To try the Admin view, sign in with the [published demo account](#demo-login). The free backend may take about a minute to wake.
 
 - Status page: https://dkupratis-debug.github.io/status-monitor/
 - API: https://status-monitor-afzd.onrender.com
