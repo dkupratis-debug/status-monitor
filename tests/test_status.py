@@ -137,11 +137,15 @@ def test_status_uptime_windows_and_no_data(client: TestClient, engine: object) -
     # Four checks are inside 24 hours (three ok). The 24h30s check is not.
     assert by_name["API"]["uptime_24h"] == 75.0
     assert by_name["API"]["uptime_7d"] == 80.0
+    assert by_name["API"]["checks_24h"] == 4
+    assert by_name["API"]["checks_7d"] == 5
     assert by_name["Quiet"]["state"] == "unknown"
     assert by_name["Quiet"]["last_checked_at"] is None
     assert by_name["Quiet"]["latency_ms"] is None
     assert by_name["Quiet"]["uptime_24h"] is None
     assert by_name["Quiet"]["uptime_7d"] is None
+    assert by_name["Quiet"]["checks_24h"] == 0
+    assert by_name["Quiet"]["checks_7d"] == 0
     assert by_name["Old"]["state"] == "down"
     assert datetime.fromisoformat(by_name["Old"]["last_checked_at"]) == (
         moment - timedelta(days=8)
@@ -149,6 +153,40 @@ def test_status_uptime_windows_and_no_data(client: TestClient, engine: object) -
     assert by_name["Old"]["latency_ms"] == 90
     assert by_name["Old"]["uptime_24h"] is None
     assert by_name["Old"]["uptime_7d"] is None
+    assert by_name["Old"]["checks_24h"] == 0
+    assert by_name["Old"]["checks_7d"] == 0
+
+
+@pytest.mark.uses_database
+def test_status_counts_exceed_recent_history_page(
+    client: TestClient, engine: object
+) -> None:
+    from sqlalchemy.engine import Engine
+
+    assert isinstance(engine, Engine)
+    with Session(engine) as session:
+        monitor = Monitor(name="API", url="https://api.example/")
+        session.add(monitor)
+        session.flush()
+        moment = datetime.now(UTC)
+        for minutes in range(1, 26):
+            session.add(
+                _check(
+                    monitor.id,
+                    checked_at=moment - timedelta(minutes=minutes),
+                    ok=minutes < 25,
+                )
+            )
+        session.add(_check(monitor.id, checked_at=moment - timedelta(days=2), ok=True))
+        session.commit()
+
+    response = client.get("/status")
+    assert response.status_code == 200
+    row = response.json()["monitors"][0]
+    assert row["checks_24h"] == 25
+    assert row["checks_7d"] == 26
+    assert row["uptime_24h"] == 96.0
+    assert row["uptime_7d"] == 96.2
 
 
 @pytest.mark.uses_database

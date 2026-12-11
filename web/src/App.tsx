@@ -4,6 +4,7 @@ import { fetchConfig, requestWithDeadline } from './api.ts'
 import { IncidentReplay } from './IncidentReplay.tsx'
 import { Login } from './Login.tsx'
 import { RailScene } from './RailScene.tsx'
+import { Timeline } from './Timeline.tsx'
 import { clearToken, readToken, saveToken } from './session.ts'
 import type { CheckRow, Incident, MonitorState, PublicConfig } from './types.ts'
 import { STATUS_TIMEOUT_MS, useDashboard, type TimedMonitor } from './useDashboard.ts'
@@ -144,6 +145,11 @@ function relativeAge(timestamp: string, now: number) {
   return days === 1 ? '1 day ago' : days + ' days ago'
 }
 
+function SampleCount({ count }: { count?: number }) {
+  if (count === undefined) return null
+  return <span className="samples">{count.toLocaleString()} {count === 1 ? 'check' : 'checks'}</span>
+}
+
 function MonitorCard({
   monitor,
   checks,
@@ -170,11 +176,11 @@ function MonitorCard({
         </div>
         <div>
           <dt>24h uptime</dt>
-          <dd>{formatPercent(monitor.uptime_24h)}</dd>
+          <dd><span>{formatPercent(monitor.uptime_24h)}</span><SampleCount count={monitor.checks_24h} /></dd>
         </div>
         <div>
           <dt>7d uptime</dt>
-          <dd>{formatPercent(monitor.uptime_7d)}</dd>
+          <dd><span>{formatPercent(monitor.uptime_7d)}</span><SampleCount count={monitor.checks_7d} /></dd>
         </div>
         <div className="last-check">
           <dt>Last checked</dt>
@@ -304,6 +310,7 @@ function Summary({ monitors, now }: { monitors: TimedMonitor[]; now: number }) {
 }
 
 function Dashboard({ demo }: { demo: boolean }) {
+  const [timeline, setTimeline] = useState(false)
   const { page, monitors, now, refresh, busy, error } = useDashboard()
   const state = error ? 'error' : page === null ? 'loading'
     : monitors.length ? overallState(monitors) : 'unknown'
@@ -323,10 +330,14 @@ function Dashboard({ demo }: { demo: boolean }) {
           ) : page ? <Summary monitors={monitors} now={now} /> : <Loading />}
           {page && (
             <p className="as-of">
-              Snapshot from{' '}
+              Snapshot{' '}
               <time dateTime={page.status.generated_at}>
-                {new Date(page.status.generated_at).toLocaleString()}
+                {new Date(page.status.generated_at).toLocaleString(undefined, {
+                  month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit',
+                })}
               </time>
+              {' '}{!error && <span className="request-time">API read {page.requestMs < 1000
+                ? page.requestMs + ' ms' : (page.requestMs / 1000).toFixed(1) + ' s'}</span>}
             </p>
           )}
         </div>
@@ -337,18 +348,32 @@ function Dashboard({ demo }: { demo: boolean }) {
           <div className="toolbar">
             <div>
               <h2>Monitored services <span>{monitors.length}</span></h2>
-              <p>Uptime is the share of recorded checks that passed. Refresh reads saved results only.</p>
+              <p>{timeline
+                ? 'Compare when services were checked. Refresh reads saved results only.'
+                : 'Uptime is the share of recorded checks that passed. Refresh reads saved results only.'}</p>
             </div>
-            {!error && (
-              <button className="refresh" disabled={busy} onClick={refresh}>
-                <svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="2">
-                  <path d="M20 11a8 8 0 1 0-1 5M20 4v7h-7" />
-                </svg>
-                {busy ? 'Refreshing…' : 'Refresh'}
-              </button>
-            )}
+            <div className="view-actions">
+              {monitors.length > 0 && (
+                <div className="choice" role="group" aria-label="Service view">
+                  <button aria-pressed={!timeline} onClick={() => setTimeline(false)}>Cards</button>
+                  <button aria-pressed={timeline} onClick={() => setTimeline(true)}>Timeline</button>
+                </div>
+              )}
+              {!error && (
+                <button className="refresh" disabled={busy} onClick={refresh}>
+                  <svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="2">
+                    <path d="M20 11a8 8 0 1 0-1 5M20 4v7h-7" />
+                  </svg>
+                  {busy ? 'Refreshing…' : 'Refresh'}
+                </button>
+              )}
+            </div>
           </div>
-          {monitors.length > 0 && (
+          {monitors.length > 0 && (timeline ? (
+            page.detailsPending ? <p className="muted">Loading timeline…</p> : (
+              <Timeline monitors={monitors} history={page.history} generatedAt={page.status.generated_at} />
+            )
+          ) : (
             <section className="cards" aria-label="Monitors">
               {monitors.map((monitor) => (
                 <MonitorCard
@@ -359,7 +384,7 @@ function Dashboard({ demo }: { demo: boolean }) {
                 />
               ))}
             </section>
-          )}
+          ))}
           {page.detailsPending ? (
             <p className="muted" role="status">Loading incident history.</p>
           ) : page.incidentError ? (

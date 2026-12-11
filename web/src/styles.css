@@ -88,6 +88,8 @@ button:disabled { cursor: progress; opacity: .78; }
 .partial, .error, .outage { --signal: #ffafa0; }
 .intro .as-of, .intro .waiting { font-size: .84rem; }
 .intro p.as-of { color: #b5d5d4; margin-top: 1.2rem; }
+.as-of .request-time { display: inline-block; font-weight: 600; color: #d7ede7; }
+.as-of .request-time::before { content: '·'; padding-inline: .5rem; }
 .waiting span { color: #ffda91; font: bold .88rem var(--mono); margin-right: .55rem; }
 .retry { color: var(--ink); margin-top: 1rem; }
 .retry:focus-visible { outline-color: #fff; }
@@ -104,6 +106,13 @@ button:disabled { cursor: progress; opacity: .78; }
   color: var(--green);
   background: #deeee5;
 }
+.view-actions, .choice { display: flex; align-items: center; gap: .6rem; }
+.view-actions { flex-wrap: wrap; }
+.choice { gap: .12rem; background: #e9ece7; padding: 3px; border-radius: 10px; }
+.choice button { background: transparent; border: 0; padding: .45rem .9rem; min-height: 36px; font-size: .86rem; }
+.choice button:hover { background: #f4f7f3; }
+.choice button[aria-pressed="true"] { background: white; color: var(--green); box-shadow: 0 1px 4px #17303220; }
+.samples { display: block; color: var(--soft); font-size: .8rem; font-weight: 450; letter-spacing: normal; }
 .toolbar p, .host, .muted, .incident-grid p { color: var(--soft); font-size: .88rem; margin-top: .35rem; }
 .refresh, .admin-form button { background: var(--green); color: white; border-color: transparent; }
 .refresh:hover, .admin-form button:hover { background: #074f46; }
@@ -228,7 +237,7 @@ footer span { margin-right: auto; font-weight: 650; }
   .intro p:not(.eyebrow) { font-size: .91rem; max-width: none; }
   .eyebrow { margin-bottom: .6rem; }
   .page-header { padding-block: .9rem; }
-  .toolbar > div { flex: 1 1 230px; }
+  .toolbar > div:first-child { flex: 1 1 230px; }
   .toolbar p { font-size: .81rem; }
 }
 @media (max-width: 470px) {
@@ -236,10 +245,12 @@ footer span { margin-right: auto; font-weight: 650; }
   .brand img { width: 28px; height: 28px; }
   .nav button { padding-inline: .6rem; font-size: .84rem; }
   .toolbar h2 { font-size: 1.28rem; }
-  .toolbar > div { flex-basis: 180px; }
+  .toolbar > div:first-child { flex-basis: 100%; }
   .toolbar { align-items: flex-start; }
   .refresh { padding-inline: .62rem; gap: .35rem; }
   .toolbar h2 span { display: none; }
+  .view-actions { width: 100%; justify-content: space-between; }
+  .choice button { padding-inline: .7rem; }
   .card dt { font-size: .75rem; }
   footer { gap: .9rem; }
   footer span { width: 100%; }

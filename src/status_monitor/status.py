@@ -41,6 +41,8 @@ class MonitorStatus:
     latency_ms: int | None
     uptime_24h: float | None
     uptime_7d: float | None
+    checks_24h: int
+    checks_7d: int
     open_incident: OpenIncident | None
 
 
@@ -124,6 +126,8 @@ def monitor_status(
         latency_ms=None if latest is None else latest.latency_ms,
         uptime_24h=uptime_percent(day_ok, day_total),
         uptime_7d=uptime_percent(week_ok, week_total),
+        checks_24h=day_total,
+        checks_7d=week_total,
         open_incident=_open_incident(session, monitor.id),
     )
 

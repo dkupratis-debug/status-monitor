@@ -40,7 +40,7 @@ export async function requestWithDeadline<T>(
 }
 
 async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
-  const response = await fetch(apiUrl(path), { signal })
+  const response = await fetch(apiUrl(path), { signal, cache: 'no-store' })
   if (!response.ok) {
     throw new Error(`Request failed (${response.status})`)
   }

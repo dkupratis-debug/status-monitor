@@ -20,6 +20,7 @@ const DETAILS_TIMEOUT_MS = 10_000
 type Snapshot = {
   status: StatusResponse
   receivedAt: number
+  requestMs: number
   detailsPending: boolean
   history: Record<number, CheckRow[] | null>
   active: Incident[]
@@ -89,6 +90,7 @@ export function useDashboard() {
 
     async function load() {
       try {
+        const started = performance.now()
         const status = await requestWithDeadline(signal, STATUS_TIMEOUT_MS, fetchStatus)
         if (signal.aborted) return
         const generated = Date.parse(status.generated_at)
@@ -98,6 +100,7 @@ export function useDashboard() {
         const snapshot: Snapshot = {
           status,
           receivedAt: Date.now(),
+          requestMs: Math.round(performance.now() - started),
           detailsPending: true,
           history: {},
           active: [],

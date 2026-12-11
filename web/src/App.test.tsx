@@ -622,3 +622,31 @@ test('keeps the previous results visible on a failed refresh, then recovers', as
   expect(await screen.findByText('All systems operational')).toBeVisible()
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 })
+
+test('uses exact snapshot counts even if the recent log is shorter, and changes views locally', async () => {
+  const summary = {
+    ...operational, monitors: [{
+      ...operational.monitors[0], last_checked_at: operational.generated_at,
+      checks_24h: 25, checks_7d: 40, uptime_24h: 96, uptime_7d: 97.5,
+    }],
+  }
+  const fetch = vi.fn(async (url: string) => {
+    if (url.endsWith('/status')) return json(summary)
+    if (url.includes('/incidents')) return json(noIncidents)
+    return json(checks)
+  })
+  vi.stubGlobal('fetch', fetch)
+  render(<App />)
+  await screen.findByText('No active incidents.')
+  expect(screen.getByText('25 checks')).toBeVisible()
+  expect(screen.getByText('40 checks')).toBeVisible()
+  expect(screen.getByText(/API read/)).toBeVisible()
+  const requests = fetch.mock.calls.length
+  fireEvent.click(screen.getByRole('button', { name: 'Timeline' }))
+  expect(screen.getByText(/Partial history/)).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: '24 hours' }))
+  expect(screen.getByText('1 of 2 passed')).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: 'Cards' }))
+  expect(screen.getByText('25 checks')).toBeVisible()
+  expect(fetch).toHaveBeenCalledTimes(requests)
+})
