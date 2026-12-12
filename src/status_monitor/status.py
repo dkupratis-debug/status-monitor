@@ -1,14 +1,14 @@
 """Public status derived from stored checks.
 
-Uptime is the share of checks whose ``checked_at`` is inside the window,
-rounded to one decimal. A window with no checks has no percentage.
-The last recorded state and its timestamp come from the newest check,
-even when that check is older than seven days.
+Uptime is the percentage of successful checks in each window, rounded to
+one decimal. Both endpoints are inclusive. Empty windows have no percentage.
+The last recorded state comes from the newest check at or before the
+snapshot time, even when that check is older than seven days.
 """
 
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Literal
+from typing import Literal, NamedTuple
 from urllib.parse import urlsplit
 
 from sqlalchemy import func, select
@@ -75,28 +75,40 @@ def _state(check: Check | None) -> MonitorState:
     return "down"
 
 
-def _latest_check(session: Session, monitor_id: int) -> Check | None:
+def _latest_check(session: Session, monitor_id: int, *, now: datetime) -> Check | None:
     return session.scalars(
         select(Check)
-        .where(Check.monitor_id == monitor_id)
+        .where(Check.monitor_id == monitor_id, Check.checked_at <= now)
         .order_by(Check.checked_at.desc(), Check.id.desc())
         .limit(1)
     ).first()
 
 
+class _WindowCounts(NamedTuple):
+    day_total: int
+    day_ok: int
+    week_total: int
+    week_ok: int
+
+
 def _window_counts(
-    session: Session,
-    monitor_id: int,
-    *,
-    start: datetime,
-) -> tuple[int, int]:
-    total, ok_count = session.execute(
+    session: Session, monitor_id: int, *, now: datetime
+) -> _WindowCounts:
+    """Count both windows in a single scan of the last seven days."""
+    in_day = Check.checked_at >= now - WINDOW_24H
+    ok = Check.ok.is_(True)
+    counts = session.execute(
         select(
+            func.count().filter(in_day),
+            func.count().filter(in_day, ok),
             func.count(),
-            func.count().filter(Check.ok.is_(True)),
-        ).where(Check.monitor_id == monitor_id, Check.checked_at >= start)
+            func.count().filter(ok),
+        ).where(
+            Check.monitor_id == monitor_id,
+            Check.checked_at.between(now - WINDOW_7D, now),
+        )
     ).one()
-    return int(total), int(ok_count)
+    return _WindowCounts(*counts)
 
 
 def _open_incident(session: Session, monitor_id: int) -> OpenIncident | None:
@@ -114,9 +126,8 @@ def monitor_status(
     session: Session, monitor: Monitor, *, now: datetime
 ) -> MonitorStatus:
     """Summarize one monitor at ``now``."""
-    latest = _latest_check(session, monitor.id)
-    day_total, day_ok = _window_counts(session, monitor.id, start=now - WINDOW_24H)
-    week_total, week_ok = _window_counts(session, monitor.id, start=now - WINDOW_7D)
+    latest = _latest_check(session, monitor.id, now=now)
+    counts = _window_counts(session, monitor.id, now=now)
     return MonitorStatus(
         id=monitor.id,
         name=monitor.name,
@@ -124,10 +135,10 @@ def monitor_status(
         state=_state(latest),
         last_checked_at=None if latest is None else latest.checked_at,
         latency_ms=None if latest is None else latest.latency_ms,
-        uptime_24h=uptime_percent(day_ok, day_total),
-        uptime_7d=uptime_percent(week_ok, week_total),
-        checks_24h=day_total,
-        checks_7d=week_total,
+        uptime_24h=uptime_percent(counts.day_ok, counts.day_total),
+        uptime_7d=uptime_percent(counts.week_ok, counts.week_total),
+        checks_24h=counts.day_total,
+        checks_7d=counts.week_total,
         open_incident=_open_incident(session, monitor.id),
     )
 
