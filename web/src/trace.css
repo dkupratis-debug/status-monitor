@@ -1,0 +1,53 @@
+.trace { padding: .75rem .85rem .7rem; border-radius: 10px; background: var(--well); }
+.trace-label, .trace-detail {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .16rem .5rem;
+  justify-content: space-between;
+  align-items: baseline;
+  font-size: .79rem;
+  color: var(--soft);
+}
+.trace-label { min-height: 26px; align-items: center; }
+.trace-jump {
+  color: var(--green);
+  background: transparent;
+  font-size: inherit;
+  min-height: 26px;
+  border: 0;
+  padding: 0 .15rem;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.trace-label strong { color: var(--ink); font-size: .84rem; }
+.trace-detail { font-size: .76rem; }
+.plot {
+  position: relative;
+  margin: .58rem 0 .45rem;
+  border-bottom: 1px solid var(--edge);
+  background: linear-gradient(transparent 49%, var(--edge) 49% 50%, transparent 50%);
+  border-radius: 2px;
+}
+.plot svg { display: block; }
+.plot g { color: var(--green); }
+.plot rect:first-child { fill: currentColor; opacity: .72; }
+.plot .fail { color: var(--rust); }
+.plot .fail rect { opacity: .88; }
+.plot .chosen rect { opacity: 1; }
+.plot .chosen { color: var(--ink); }
+.plot .chosen.fail { color: var(--rust); }
+.plot .chosen rect:first-child, .plot .chosen path:first-child { stroke: var(--ink); stroke-width: 1.6; }
+.plot input {
+  position: absolute;
+  margin: 0;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: ew-resize;
+}
+.plot:focus-within { outline: 2px solid var(--green); outline-offset: 3px; }
+@media (prefers-reduced-motion: no-preference) {
+  .plot rect { transform-origin: bottom; animation: draw-bars .36s ease-out; }
+}
+@keyframes draw-bars { from { transform: scaleY(.08); } }

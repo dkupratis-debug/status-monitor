@@ -1,7 +1,7 @@
 .replay {
-  color: #102f35;
-  background: white;
-  border: 1px solid #d7e1dc;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--edge);
   border-radius: 14px;
   padding-inline: clamp(12px, 2vw, 24px);
 }
@@ -17,10 +17,10 @@
 }
 
 .replay summary::-webkit-details-marker { display: none; }
-.replay summary svg { flex: none; color: #087565; }
-.replay summary:hover { color: #087565; }
+.replay summary svg { flex: none; color: var(--green); }
+.replay summary:hover { color: var(--green); }
 .replay summary span {
-  color: #435f5b;
+  color: var(--soft);
   font: 0.7rem ui-monospace, monospace;
   letter-spacing: 0.05em;
   text-transform: uppercase;
@@ -38,19 +38,19 @@
 }
 
 .replay[open] summary::after { transform: rotate(225deg); }
-.replay :focus-visible { outline: 3px solid #087565; outline-offset: 3px; }
+.replay :focus-visible { outline: 3px solid var(--green); outline-offset: 3px; }
 .replay-body {
   display: grid;
   gap: 1rem;
   align-items: center;
   padding: 1rem 0 1.25rem;
-  border-top: 1px solid #d7e1dc;
+  border-top: 1px solid var(--edge);
 }
 
 .replay-body p {
   margin: 0.25rem 0 0;
   font-size: 0.9rem;
-  color: #435f5b;
+  color: var(--soft);
 }
 
 .replay-track {
@@ -62,27 +62,27 @@
 .replay button { border-radius: 8px; cursor: pointer; }
 .replay-track button {
   font: 0.75rem/1.5 ui-monospace, monospace;
-  background: #f6f8f6;
-  color: #435f5b;
+  background: var(--well);
+  color: var(--soft);
   padding: 0.5rem 0;
   border: 2px solid transparent;
 }
 
 .replay-track strong { display: block; font-size: 1rem; color: var(--result); }
-.replay-pass { --result: #087565; --tint: #e6f5ee; }
-.replay-fail { --result: #a2371b; --tint: #fff0e8; }
+.replay-pass { --result: var(--green); --tint: var(--good-bg); }
+.replay-fail { --result: var(--rust); --tint: var(--bad-bg); }
 .replay-track button:hover { background: var(--tint); }
 .replay-track [aria-current] { border-color: var(--result); background: var(--tint); }
 .replay-next {
-  background: #102f35;
-  color: white;
+  background: var(--action);
+  color: var(--action-ink);
   border: 0;
   font: 600 0.9rem/1.5 system-ui, sans-serif;
   min-height: 44px;
   min-width: 7.5rem;
 }
 
-.replay-next:hover { background: #087565; }
+.replay-next:hover { background: var(--action-hover); }
 @media (min-width: 54rem) {
   .replay-body { grid-template-columns: 1fr 1.6fr auto; gap: 1.5rem; }
 }

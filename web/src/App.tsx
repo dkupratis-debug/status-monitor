@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Admin } from './Admin.tsx'
 import { fetchConfig, requestWithDeadline } from './api.ts'
+import { CheckTrace } from './CheckTrace.tsx'
 import { IncidentReplay } from './IncidentReplay.tsx'
 import { Login } from './Login.tsx'
 import { RailScene } from './RailScene.tsx'
@@ -82,26 +83,14 @@ function formatDuration(
   return `${hourLabel} ${minuteLabel}`
 }
 
-function checkLabel(check: CheckRow): string {
-  const when = new Date(check.checked_at).toLocaleString()
-  return check.ok ? `Up, ${when}` : `Down, ${when}`
-}
-
-
-function HistoryBar({ checks }: { checks: CheckRow[] | null | undefined }) {
+function CheckHistory({ checks, name }: { name: string; checks: CheckRow[] | null | undefined }) {
   if (checks === undefined) return <p className="muted">Loading check history.</p>
   if (checks === null) return <p className="muted">History unavailable.</p>
   if (checks.length === 0) return <p className="muted">No recent checks.</p>
   const succeeded = checks.filter((check) => check.ok).length
   return (
     <div className="history-block">
-      <ol className="history" aria-label="Recent checks, oldest first">
-        {[...checks].reverse().map((check) => (
-          <li key={check.id} className={check.ok ? 'tick up' : 'tick down'} title={checkLabel(check)}>
-            <span className="visually-hidden">{checkLabel(check)}</span>
-          </li>
-        ))}
-      </ol>
+      <CheckTrace checks={checks} name={name} />
       <details className="log">
         <summary>
           <span>{succeeded} of {checks.length} recent checks succeeded.</span>
@@ -146,7 +135,7 @@ function relativeAge(timestamp: string, now: number) {
 }
 
 function SampleCount({ count }: { count?: number }) {
-  if (count === undefined) return null
+  if (count === undefined) return <span className="samples">Count unknown</span>
   return <span className="samples">{count.toLocaleString()} {count === 1 ? 'check' : 'checks'}</span>
 }
 
@@ -160,11 +149,9 @@ function MonitorCard({
   checks: CheckRow[] | null | undefined
 }) {
   const cardState = monitor.overdue ? 'overdue' : monitor.state
-  const lastResult = monitor.state === 'up' ? 'The last check passed.'
-    : monitor.state === 'down' ? 'The last check failed.' : 'Last result unknown.'
 
   return (
-    <article className={`card state-${cardState}`}>
+    <article aria-label={monitor.name} className={`card state-${cardState}`}>
       <header className="card-header">
         <div><h2>{monitor.name}</h2><p className="host">{monitor.host ?? 'Host unavailable'}</p></div>
         <p className={`state ${cardState}`}>{STATE_LABEL[cardState]}</p>
@@ -172,7 +159,9 @@ function MonitorCard({
       <dl>
         <div>
           <dt>Last latency</dt>
-          <dd>{formatLatency(monitor.latency_ms)}</dd>
+          <dd>{formatLatency(monitor.latency_ms)}
+            <span className="result-label">{monitor.state === 'up' ? 'Passed' : monitor.state === 'down' ? 'Failed' : 'Unverified'}</span>
+          </dd>
         </div>
         <div>
           <dt>24h uptime</dt>
@@ -200,9 +189,6 @@ function MonitorCard({
           </dd>
         </div>
       </dl>
-      {monitor.overdue ? (
-        <p className="last-result">{lastResult}</p>
-      ) : null}
       {monitor.open_incident !== null ? (
         <p>
           Incident open since{' '}
@@ -212,7 +198,7 @@ function MonitorCard({
           .
         </p>
       ) : null}
-      <HistoryBar checks={checks} />
+      <CheckHistory checks={checks} name={monitor.name} />
     </article>
   )
 }
@@ -297,8 +283,8 @@ function Summary({ monitors, now }: { monitors: TimedMonitor[]; now: number }) {
       {down > 0 && <p>{down === 1 ? 'One service' : down + ' services'} failed the latest check.</p>}
       {stale === monitors.length && newest ? (
         <p>
-          The last check ran <strong>{relativeAge(newest, now)}</strong>. After 15 minutes without
-          a new check, current availability is unknown.
+          The last check ran <strong>{relativeAge(newest, now)}</strong>. After 15 minutes
+          without a check, availability is unknown. <a href="https://github.com/dkupratis-debug/status-monitor/actions/workflows/run-checks.yml">View check runs ↗</a>
         </p>
       ) : stale > 0 ? (
         <p>{stale} of {monitors.length} services have no result from the past 15 minutes.</p>
@@ -342,7 +328,7 @@ function Dashboard({ demo }: { demo: boolean }) {
           )}
         </div>
       </section>
-      <IncidentReplay />
+      <IncidentReplay waiting={!page} />
       {page && (
         <>
           <div className="toolbar">
@@ -350,7 +336,7 @@ function Dashboard({ demo }: { demo: boolean }) {
               <h2>Monitored services <span>{monitors.length}</span></h2>
               <p>{timeline
                 ? 'Compare when services were checked. Refresh reads saved results only.'
-                : 'Uptime is the share of recorded checks that passed. Refresh reads saved results only.'}</p>
+                : 'Uptime is the share of checks that passed. Drag across a chart or use the arrow keys to inspect a check.'}</p>
             </div>
             <div className="view-actions">
               {monitors.length > 0 && (
@@ -360,7 +346,7 @@ function Dashboard({ demo }: { demo: boolean }) {
                 </div>
               )}
               {!error && (
-                <button className="refresh" disabled={busy} onClick={refresh}>
+                <button className="refresh" title="Read saved results without running checks" disabled={busy} onClick={refresh}>
                   <svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="2">
                     <path d="M20 11a8 8 0 1 0-1 5M20 4v7h-7" />
                   </svg>
@@ -387,17 +373,21 @@ function Dashboard({ demo }: { demo: boolean }) {
           ))}
           {page.detailsPending ? (
             <p className="muted" role="status">Loading incident history.</p>
-          ) : page.incidentError ? (
+          ) : !page.active && !page.resolved ? (
             <p className="error-note" role="alert">Incident history could not load.</p>
           ) : (
             <div className="incident-grid">
               <section aria-labelledby="active-incidents">
                 <h2 id="active-incidents">Active incidents</h2>
-                <IncidentList now={now} incidents={page.active} empty="No active incidents." />
+                {page.active
+                  ? <IncidentList now={now} incidents={page.active} empty="No active incidents." />
+                  : <p role="alert">Active incidents could not load.</p>}
               </section>
-              <section aria-labelledby="recent-incidents">
-                <h2 id="recent-incidents">Recent incidents</h2>
-                <IncidentList now={now} incidents={page.recent} empty="No incidents yet." />
+              <section aria-labelledby="resolved-incidents">
+                <h2 id="resolved-incidents">Resolved incidents</h2>
+                {page.resolved
+                  ? <IncidentList now={now} incidents={page.resolved} empty="No resolved incidents." />
+                  : <p role="alert">Resolved incidents could not load.</p>}
               </section>
             </div>
           )}

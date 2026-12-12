@@ -1,5 +1,5 @@
 .timeline {
-  background: white;
+  background: var(--surface);
   border: 1px solid var(--edge);
   padding: clamp(15px, 2vw, 26px);
   border-radius: 14px;
@@ -43,10 +43,10 @@
   padding: .48rem .05rem;
   font: 650 .87rem/1.2 var(--mono);
 }
-.blocks .empty { background: #eef2f1; color: #506b68; }
-.blocks .missing { background: repeating-linear-gradient(-45deg,#f9f8f5 0 5px,#eee 5px 7px); color: #516068; }
-.blocks .passed { background: #d5f1e6; color: #075946; }
-.blocks .failed { background: #fee1d7; color: #9a311d; }
+.blocks .empty { background: var(--well); color: var(--soft); }
+.blocks .missing { background: repeating-linear-gradient(-45deg,var(--well) 0 5px,var(--track) 5px 7px); color: var(--soft); }
+.blocks .passed { background: var(--good-bg); color: var(--green); }
+.blocks .failed { background: var(--bad-bg); color: var(--rust); }
 .blocks button:hover { box-shadow: inset 0 0 0 1px currentColor; }
 .blocks button[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--ink); }
 .blocks .failed[aria-pressed="true"] { background: #a93e29; color: white; box-shadow: none; }
@@ -56,7 +56,7 @@
 .timeline-note { padding: .6rem 0 0; }
 .readout {
   margin-top: 1rem;
-  background: #f3f6f4;
+  background: var(--well);
   padding: 1rem;
   border-radius: 10px;
   overflow-wrap: anywhere;

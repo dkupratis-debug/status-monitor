@@ -16,6 +16,9 @@ type Selection = { monitorId: number; index: number }
 const formatTime = new Intl.DateTimeFormat(undefined, {
   month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
 })
+const checkTime = new Intl.DateTimeFormat(undefined, {
+  month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit',
+})
 
 function makeRow(monitor: TimedMonitor, checks: CheckRow[] | null | undefined, end: number, period: Period) {
   const size = (period === 'day' ? 3 : 24) * HOUR
@@ -33,7 +36,7 @@ function makeRow(monitor: TimedMonitor, checks: CheckRow[] | null | undefined, e
   }
 
   // The log is capped at 24 observations. Only mark uncovered time as empty
-  // when the API confirms that the log accounts for the whole window.
+  // when the log accounts for the whole window.
   const complete = checks != null && expected === windowChecks.length
   const slots = buckets.map((records, index) => {
     const from = start + size * index
@@ -56,7 +59,7 @@ export function Timeline({ monitors, history, generatedAt }: Props) {
   const [period, setPeriod] = useState<Period>('week')
   const [selection, setSelection] = useState<Selection | null>(null)
   const rows = monitors.map((monitor) => makeRow(monitor, history[monitor.id], Date.parse(generatedAt), period))
-  const cells = rows.flatMap(({ monitor, slots }) => slots.map((slot) => ({
+  const cells = rows.filter((row) => row.available).flatMap(({ monitor, slots }) => slots.map((slot) => ({
     monitor, slot, monitorId: monitor.id, index: slot.index,
   })))
   const latestFailure = cells.filter(({ slot }) => slot.failed.length > 0).sort((a, b) =>
@@ -133,11 +136,8 @@ export function Timeline({ monitors, history, generatedAt }: Props) {
           </div>
           <div>
             <strong>{active.slot.label}</strong>
-            {active.slot.records.length > 0 && (
-              <p>{active.slot.failed.length ? 'Latest failure' : 'Latest success'} · {
-                describe(active.slot.failed[0] ?? active.slot.records[0])
-              }</p>
-            )}
+            {active.slot.failed[0] && <Observation check={active.slot.failed[0]} />}
+            {active.slot.records[0]?.ok && <Observation check={active.slot.records[0]} />}
           </div>
           {jump && jump !== active && (
             <button onClick={() => setSelection({ monitorId: jump.monitorId, index: jump.index })}>
@@ -150,8 +150,13 @@ export function Timeline({ monitors, history, generatedAt }: Props) {
   )
 }
 
-function describe(check: CheckRow) {
+function Observation({ check }: { check: CheckRow }) {
   const result = check.status_code === null ? 'No HTTP response' : 'HTTP ' + check.status_code
-  return [formatTime.format(Date.parse(check.checked_at)), result,
-    check.latency_ms === null ? null : check.latency_ms + ' ms'].filter(Boolean).join(' · ')
+  return (
+    <p>
+      {check.ok ? 'Latest success' : 'Latest failure'} ·{' '}
+      <time dateTime={check.checked_at}>{checkTime.format(Date.parse(check.checked_at))}</time>
+      {' · '}{result}{check.latency_ms === null ? '' : ' · ' + check.latency_ms + ' ms'}
+    </p>
+  )
 }

@@ -60,3 +60,39 @@ test('groups multiple services while keeping the most recent failure in focus', 
   fireEvent.click(screen.getByRole('button', { name: /Depot, .*0 of 1 passed/ }))
   expect(latest).toHaveAttribute('aria-pressed', 'false')
 })
+
+test('keeps the failure visible alongside a later successful check in the same block', () => {
+  const success = { ...reading(3, 0), checked_at: '2026-12-11T15:59:45Z' }
+  const failure = { ...reading(2, 0, false), checked_at: '2026-12-11T15:59:15Z' }
+  const history = { 1: [success, failure, reading(1, 2, false)] }
+  render(<Timeline monitors={[monitor]} history={history} generatedAt={generatedAt} />)
+  fireEvent.click(screen.getByRole('button', { name: '24 hours' }))
+  expect(screen.getByText('1 of 3 passed')).toBeVisible()
+  const failed = screen.getByText(/Latest failure ·/)
+  const passed = screen.getByText(/Latest success ·/)
+  expect(failed).toHaveTextContent('HTTP 503')
+  expect(passed).toHaveTextContent('HTTP 200')
+  expect(failed.querySelector('time')).toHaveAttribute('datetime', failure.checked_at)
+  expect(passed.querySelector('time')).toHaveAttribute('datetime', success.checked_at)
+  expect(passed.querySelector('time')?.textContent).not.toEqual(failed.querySelector('time')?.textContent)
+  fireEvent.click(screen.getAllByRole('button', { name: /No checks recorded/ })[0])
+  expect(screen.queryByText(/Latest (failure|success) ·/)).not.toBeInTheDocument()
+})
+
+test('does not present an older success as a recovery after a failed request', () => {
+  const failure = { ...reading(2, 1, false), status_code: null, latency_ms: null }
+  const history = { 1: [failure, reading(1, 2)] }
+  render(<Timeline monitors={[monitor]} history={history} generatedAt={generatedAt} />)
+  expect(screen.getByText(/Latest failure ·/)).toHaveTextContent('No HTTP response')
+  expect(screen.queryByText(/Latest success ·/)).not.toBeInTheDocument()
+})
+
+test('drops a selected gap if the service history becomes unavailable', () => {
+  const history = { 1: [reading(1, 1)] }
+  const { rerender } = render(<Timeline monitors={[monitor]} history={history} generatedAt={generatedAt} />)
+  fireEvent.click(screen.getAllByRole('button', { name: /No data in this log/ })[0])
+  expect(screen.getByText('No data in this log')).toBeVisible()
+  rerender(<Timeline monitors={[monitor]} history={{ 1: null }} generatedAt={generatedAt} />)
+  expect(screen.getByText('History unavailable.')).toBeVisible()
+  expect(screen.queryByText('No data in this log')).not.toBeInTheDocument()
+})
