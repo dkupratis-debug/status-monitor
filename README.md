@@ -1,8 +1,12 @@
 # status-monitor
 
-[![Status Monitor with overdue observations, a simulated incident and expandable check logs](docs/dashboard.jpg)](https://dkupratis-debug.github.io/status-monitor/)
+[![Night view of Status Monitor with a failed HTTP 429 check selected in the response-time chart](docs/dashboard.jpg)](https://dkupratis-debug.github.io/status-monitor/)
 
-[Open the public dashboard](https://dkupratis-debug.github.io/status-monitor/) without signing in. Choose **Replay an incident** to step through a fictional failure and recovery while the API starts. The screenshot uses recorded demo checks from December 11, 2026.
+**How much does 100% uptime tell you if a site was checked only once?** In this example, all three sites passed their single check in 24 hours. None had a fresh result. The dashboard shows the time of the last check alongside the number of observations behind each percentage.
+
+[Open the public dashboard](https://dkupratis-debug.github.io/status-monitor/) without signing in. Try **Replay an incident** while the API starts. When results arrive, inspect a bar and switch to **Timeline** to find gaps.
+
+*The screenshot replays a December 11, 2026 snapshot of the public demo. HTTPBin passed 15 of 16 checks in seven days. The selected HTTP 429 is a recorded failure. The API read time is from the local preview.*
 
 [![CI](https://github.com/dkupratis-debug/status-monitor/actions/workflows/ci.yml/badge.svg)](https://github.com/dkupratis-debug/status-monitor/actions/workflows/ci.yml)
 [![Scheduled checks](https://github.com/dkupratis-debug/status-monitor/actions/workflows/run-checks.yml/badge.svg)](https://github.com/dkupratis-debug/status-monitor/actions/workflows/run-checks.yml)
@@ -27,15 +31,15 @@ Those values are published on purpose. They are not a private credential. The de
 
 ## Reading the dashboard
 
-- **Check log** shows the latest 24 observations for a service, newest first, with HTTP responses and latency. Each bar represents one observation. A striped bar marks a failure.
-- **Cards** show the number of checks behind each uptime figure. One successful check can give 100% even when there are long gaps between runs.
-- **Timeline** compares up to 24 recent checks per service. Select a block to see the local time range and the latest failure or success. The 24-hour view uses three-hour blocks and the seven-day view uses 24-hour blocks, both ending at the snapshot time.
+- **Response time** shows up to 24 checks per service, oldest to newest. Each chart scales to its own peak. Drag across the bars or focus the chart and use the arrow keys to inspect a check. Stripes mark failures and a cross marks a missing latency. **Last failure** jumps to an earlier failed check when one is available. **Check log** lists the same observations newest first.
+- **Cards** use the API's counts. If an older API omits a count, the dashboard calculates it only when the log covers the period and agrees with the reported uptime. Otherwise it displays **Count unknown**.
+- **Timeline** compares up to 24 recent checks per service. Select a block to see the local time range, the latest failure and any later successful check in that block. The 24-hour view uses three-hour blocks and the seven-day view uses 24-hour blocks, both ending at the snapshot time.
 - A dash marks a period with no checks. An ellipsis marks a gap in the available log when the full count cannot be confirmed. A failed check and an empty period mean different things.
 - **API read** measures how long this browser took to retrieve the status summary. Each service card shows the separate latency of its last probe.
-- The **moon** and **sun** controls change the train scene. Pause stops the animation. The scene also respects reduced motion.
+- The **moon** and **sun** controls switch the train scene and the entire status view between day and night. Pause stops the train and the shooting star. The scene also respects reduced motion.
 - **Checks overdue** means at least 15 minutes have passed since a check. The page updates the ages even when left open. A missing check time gives an unknown result.
 - **Refresh** reads stored results. If the request fails, the last snapshot stays visible with a warning and a retry button. A maintainer can collect new results through [Run checks](https://github.com/dkupratis-debug/status-monitor/actions/workflows/run-checks.yml) using **Run workflow**.
-- **Replay an incident** runs entirely in the browser. The example uses the default two-failure threshold. It never contacts a target or writes an incident.
+- **Replay an incident** opens automatically during a slow start. Your place in the simulation stays selected when the actual results arrive. The replay runs entirely in the browser. The example uses the default two-failure threshold. It never contacts a target or writes an incident.
 
 ## Architecture
 
@@ -55,7 +59,7 @@ flowchart LR
   api --> targets
 ```
 
-The static page is built in `web/` and published at `/status-monitor/`. It calls the API with `VITE_API_BASE_URL`. GitHub Actions requests a run every five minutes, at minutes 03, 08, and so on through 58. The workflow waits for the public health endpoint, then sends one authenticated check request. The API probes the enabled monitors, writes checks and incidents, and serves the public summary.
+The static page is built in `web/` and published at `/status-monitor/`. It calls the API with `VITE_API_BASE_URL`. GitHub Actions requests a run every five minutes, at minutes 03, 08, and so on through 58. Actual runs can be hours apart. The workflow waits for the public health endpoint, then sends one authenticated check request. The API probes the enabled monitors, writes checks and incidents, and serves the public summary.
 
 ## Stack
 

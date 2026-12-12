@@ -5,6 +5,7 @@ import {
   fetchStatus,
   requestWithDeadline,
 } from './api.ts'
+import { withCheckCounts } from './checkCounts.ts'
 import type { CheckRow, Incident, StatusMonitor, StatusResponse } from './types.ts'
 
 export type TimedMonitor = StatusMonitor & {
@@ -23,9 +24,8 @@ type Snapshot = {
   requestMs: number
   detailsPending: boolean
   history: Record<number, CheckRow[] | null>
-  active: Incident[]
-  recent: Incident[]
-  incidentError: boolean
+  active: Incident[] | null
+  resolved: Incident[] | null
 }
 
 function timedMonitors({ status, history }: Snapshot, now: number): TimedMonitor[] {
@@ -103,9 +103,8 @@ export function useDashboard() {
           requestMs: Math.round(performance.now() - started),
           detailsPending: true,
           history: {},
-          active: [],
-          recent: [],
-          incidentError: false,
+          active: null,
+          resolved: null,
         }
         if (status.monitors.every((monitor) => monitor.last_checked_at !== undefined)) {
           setPage(snapshot)
@@ -118,35 +117,31 @@ export function useDashboard() {
               )
               // A newer check may have landed between these two API calls.
               const checks = recent.checks.filter((check) => Date.parse(check.checked_at) <= generated)
-              return [monitor.id, checks] as const
+              return { monitor: withCheckCounts(monitor, recent, generated), checks }
             } catch {
-              return [monitor.id, null] as const
+              return { monitor, checks: null }
             }
           }),
         )
-        let active: Incident[] = []
-        let recent: Incident[] = []
-        let incidentError = false
-        try {
-          const [openPage, recentPage] = await Promise.all([
-            requestWithDeadline(signal, DETAILS_TIMEOUT_MS, (child) =>
-              fetchIncidents('state=open&limit=100', child),
-            ),
-            requestWithDeadline(signal, DETAILS_TIMEOUT_MS, (child) =>
-              fetchIncidents('limit=20', child),
-            ),
-          ])
-          if (!Array.isArray(openPage.incidents) || !Array.isArray(recentPage.incidents)) {
-            throw new Error('Incident response was not a list')
+        async function incidents(state: 'open' | 'resolved', limit: number) {
+          try {
+            const result = await requestWithDeadline(signal, DETAILS_TIMEOUT_MS, child =>
+              fetchIncidents('state=' + state + '&limit=' + limit, child),
+            )
+            if (!Array.isArray(result.incidents)) return null
+            return result.incidents.filter(incident => incident.state === state)
+          } catch {
+            return null
           }
-          active = openPage.incidents
-          recent = recentPage.incidents
-        } catch {
-          incidentError = true
         }
-        const history = Object.fromEntries(await pages)
+
+        const [results, active, resolved] = await Promise.all([
+          pages, incidents('open', 100), incidents('resolved', 20),
+        ])
+        const history = Object.fromEntries(results.map(({ monitor, checks }) => [monitor.id, checks]))
         if (!signal.aborted) {
-          setPage({ ...snapshot, detailsPending: false, history, active, recent, incidentError })
+          const monitors = results.map(({ monitor }) => monitor)
+          setPage({ ...snapshot, status: { ...status, monitors }, detailsPending: false, history, active, resolved })
         }
       } catch (reason) {
         if (signal.aborted) return

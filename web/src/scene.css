@@ -48,7 +48,13 @@
 .steam:nth-child(4) { animation-delay: -1.8s; }
 .steam:nth-child(5) { animation-delay: -2.4s; }
 .steam:nth-child(6) { animation-delay: -3s; }
-.paused * { animation-play-state: paused; }
+.meteor { opacity: 0; animation: streak 10s ease-out infinite; }
+@keyframes streak {
+  0% { transform: translate(62px,-25px); opacity: 0; }
+  4% { opacity: .95; }
+  12%, 100% { transform: translate(-110px,44px); opacity: 0; }
+}
+.scene.paused * { animation-play-state: paused; }
 
 @keyframes cross { to { transform: translateX(-82px); } }
 @keyframes spin-wheel { to { transform: rotate(1turn); } }
@@ -70,7 +76,7 @@
     position: absolute;
     inset: 0 0 auto;
     height: 35%;
-    background: linear-gradient(#0d3038, transparent);
+    background: linear-gradient(var(--landscape), transparent);
   }
   .scene .panorama > path:last-child { opacity: .25; }
 }

@@ -15,7 +15,7 @@ async function mount(...statuses: Response[]) {
   const fetch = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(async (url) => {
     if (url.endsWith('/status')) return statuses.shift() ?? Response.error()
     if (url.includes('/incidents')) return Response.json({ incidents: [] })
-    return Response.json({ checks: [
+    return Response.json({ monitor_id: 1, total: 2, offset: 0, limit: 24, checks: [
       { id: 2, ok: false, checked_at: '2026-12-11T16:00:01Z' },
       { id: 1, ok: true, checked_at: checked },
     ] })
@@ -49,7 +49,10 @@ test('catches up on tab visibility and ignores checks newer than a legacy snapsh
   const { result, fetch } = await mount(Response.json({ generated_at: generated, monitors: [legacy] }))
   const requests = fetch.mock.calls.length
   expect(result.current.page?.history[1]).toHaveLength(1)
-  expect(result.current.monitors[0]).toMatchObject({ lastCheckedAt: checked, overdue: false })
+  expect(result.current.monitors[0]).toMatchObject({
+    lastCheckedAt: checked, overdue: false, checks_24h: 1, checks_7d: 1,
+  })
+  expect(fetch.mock.calls.filter(([url]) => url.includes('/checks'))).toHaveLength(1)
   vi.setSystemTime(Date.now() + 90_000)
   act(() => { document.dispatchEvent(new Event('visibilitychange')) })
   expect(result.current.monitors[0].overdue).toBe(true)

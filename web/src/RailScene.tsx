@@ -13,6 +13,10 @@ function NightSky() {
           d="M212 62h.1M260 26h.1M282 54h.1M303 38h.1M325 52h.1M356 24h.1M388 59h.1M407 30h.1M425 83h.1M466 21h.1M554 54h.1M575 28h.1M593 48h.1M611 16h.1" />
         <path strokeWidth="2.5" d="M299 19h.1M345 72h.1M409 57h.1M443 41h.1M492 26h.1M566 74h.1M589 14h.1" />
       </g>
+      <g className="meteor" strokeLinecap="round">
+        <path d="M445 18l-40 16" stroke="#c7edff" opacity=".48" />
+        <circle cx="405" cy="34" r="1.7" fill="#f6ffff" />
+      </g>
       <path fill="#e1faff" d="M361 37l1.5 6 5 1-5 1-1.5 6-1.5-6-5-1 5-1ZM459 54l1 5 4 1-4 1-1 5-1-5-4-1 4-1Z" />
       <circle cx="507" cy="76" r="76" fill="url(#moonlight)" />
       <path d="M512 54A23 23 0 1 0 526 88A24 24 0 0 1 512 54Z" fill="#fff6ce" />
@@ -27,7 +31,7 @@ export function RailScene() {
   const [night, setNight] = useState(false)
   const switchScene = night ? 'Show daytime train' : 'Show nighttime train'
   return (
-    <div className={paused ? 'scene paused' : 'scene'}>
+    <div className={'scene' + (paused ? ' paused' : '') + (night ? ' night' : '')}>
       <svg className="panorama" viewBox="0 0 620 280" aria-hidden="true" preserveAspectRatio="xMaxYMax slice">
         <defs>
           <linearGradient id="sky" x2="0" y2="1">
@@ -36,8 +40,8 @@ export function RailScene() {
             <stop offset=".73" stopColor={night ? '#947694' : '#fde6b2'} />
           </linearGradient>
           <linearGradient id="mist">
-            <stop stopColor="#0d3038" />
-            <stop offset=".45" stopColor="#0d3038" stopOpacity="0" />
+            <stop stopColor={night ? '#12233d' : '#0d3038'} />
+            <stop offset=".45" stopColor={night ? '#12233d' : '#0d3038'} stopOpacity="0" />
           </linearGradient>
           <linearGradient id="beam">
             <stop stopColor="#ffe196" stopOpacity={night ? 1 : .75} />
@@ -149,7 +153,7 @@ export function RailScene() {
         <path d="M0 0H620V280H0Z" fill="url(#mist)" />
       </svg>
       <div className="scene-controls">
-        <button type="button" aria-label={switchScene} title={switchScene} onClick={() => setNight(!night)}>
+        <button type="button" aria-label={switchScene} title={night ? 'Switch to day mode' : 'Switch to night mode'} onClick={() => setNight(!night)}>
           <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"
             fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
             {night ? (

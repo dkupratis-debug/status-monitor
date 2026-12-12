@@ -13,11 +13,13 @@ test('switching between day and night keeps the train paused and preserves keybo
   light.focus()
   fireEvent.click(light)
   expect(container.querySelector('#moonlight')).toBeInTheDocument()
+  expect(light.closest('.scene')).toHaveClass('night')
   expect(screen.getByRole('button', { name: 'Show daytime train' })).toHaveFocus()
   expect(pause.closest('.scene')).toHaveClass('paused')
 
   fireEvent.click(light)
   expect(container.querySelector('#moonlight')).toBeNull()
+  expect(light.closest('.scene')).not.toHaveClass('night')
   expect(light).toHaveAccessibleName('Show nighttime train')
   expect(pause).toHaveAccessibleName('Play train animation')
 })

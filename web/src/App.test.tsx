@@ -234,8 +234,11 @@ test('shows operational status, host, uptime, and recent checks', async () => {
     within(screen.getByRole('article')).getByText(new Date(latestCheck).toLocaleString()),
   ).toHaveAttribute('datetime', latestCheck)
   expect(screen.getByText('1 of 2 recent checks succeeded.')).toBeInTheDocument()
-  expect(screen.getByText(/Up, /)).toBeInTheDocument()
-  expect(screen.getByText(/Down, /)).toBeInTheDocument()
+  const trace = screen.getByRole('slider', { name: /Inspect API checks/ })
+  expect(trace).toHaveAttribute('aria-valuetext', expect.stringContaining('Passed, HTTP 200 · 42 ms'))
+  fireEvent.change(trace, { target: { value: '0' } })
+  expect(trace).toHaveAttribute('aria-valuetext', expect.stringContaining('Failed, HTTP 503 · 10 ms'))
+  expect(screen.getByText('Last latency').nextElementSibling).toHaveTextContent('42 ms')
 })
 
 test('shows a partial outage and missing uptime as no data', async () => {
@@ -332,7 +335,7 @@ test.each([
   expect(status?.querySelector('time')).toHaveAttribute('datetime', operational.generated_at)
   if (overdue) {
     expect(screen.getByText('Check overdue')).toBeInTheDocument()
-    expect(screen.getByText('The last check passed.')).toBeInTheDocument()
+    expect(screen.getByText('Check overdue').closest('article')).toHaveTextContent('Passed')
     expect(screen.queryByText('All systems operational')).not.toBeInTheDocument()
   } else {
     expect(screen.queryByText('Check overdue')).not.toBeInTheDocument()
@@ -369,7 +372,7 @@ test('uses legacy history that belongs to the requested snapshot', async () => {
   ).toHaveAttribute('datetime', earlier)
 })
 
-test('shows active and recent incidents', async () => {
+test('keeps active incidents out of the resolved list', async () => {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string) => {
@@ -436,8 +439,9 @@ test('shows active and recent incidents', async () => {
   render(<App />)
   expect(await screen.findByRole('heading', { name: 'Active incidents' })).toBeInTheDocument()
   expect(screen.getAllByText(/Ongoing/).length).toBeGreaterThan(0)
-  const recent = within(screen.getByRole('region', { name: 'Recent incidents' }))
-  expect(recent.getAllByText(/Duration 2 hours/)).toHaveLength(2)
+  const resolved = within(screen.getByRole('region', { name: 'Resolved incidents' }))
+  expect(resolved.getAllByText(/Duration 2 hours/)).toHaveLength(1)
+  expect(resolved.queryByText(/Ongoing/)).not.toBeInTheDocument()
   expect(screen.getByText(/Incident open since/)).toBeInTheDocument()
 })
 
@@ -458,7 +462,7 @@ test('shows an empty incident history', async () => {
 
   render(<App />)
   expect(await screen.findByText('No active incidents.')).toBeInTheDocument()
-  expect(screen.getByText('No incidents yet.')).toBeInTheDocument()
+  expect(screen.getByText('No resolved incidents.')).toBeInTheDocument()
 })
 
 test('shows demo sign-in details in Admin and logs in and out', async () => {
@@ -649,4 +653,33 @@ test('uses exact snapshot counts even if the recent log is shorter, and changes 
   fireEvent.click(screen.getByRole('button', { name: 'Cards' }))
   expect(screen.getByText('25 checks')).toBeVisible()
   expect(fetch).toHaveBeenCalledTimes(requests)
+})
+
+test.each(['open', 'resolved'])('retains the other incident list if %s fails', async state => {
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.endsWith('/status')) return json(operational)
+    if (url.includes('state=' + state)) return json({}, 500)
+    if (url.includes('/incidents')) return json(noIncidents)
+    return json(checks)
+  }))
+  render(<App />)
+  const alert = await screen.findByRole('alert')
+  expect(alert).toHaveTextContent(state === 'open' ? 'Active incidents' : 'Resolved incidents')
+  expect(screen.getByText(state === 'open' ? 'No resolved incidents.' : 'No active incidents.')).toBeVisible()
+})
+
+test('opens a simulation during a slow start and keeps the selected step after loading', async () => {
+  vi.useFakeTimers()
+  let finish!: (res: Response) => void
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.endsWith('/status')) return new Promise<Response>(resolve => { finish = resolve })
+    if (url.includes('/incidents')) return json(noIncidents)
+    return json(checks)
+  }))
+  render(<App />)
+  await act(async () => vi.advanceTimersByTimeAsync(2000))
+  fireEvent.click(screen.getByRole('button', { name: 'Next check' }))
+  await act(async () => finish(json(operational)))
+  expect(screen.getByText(/First failure/)).toBeVisible()
+  expect(screen.getByText('All systems operational')).toBeVisible()
 })
