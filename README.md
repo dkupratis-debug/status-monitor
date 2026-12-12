@@ -1,33 +1,41 @@
-# status-monitor
+# Status Monitor
+
+**When should two failed requests become an incident?** Try a rule, watch the signal change, then compare the result with real monitoring data.
+
+[Run the incident simulator](https://dkupratis-debug.github.io/status-monitor/#simulate) · [See recorded checks](https://dkupratis-debug.github.io/status-monitor/) · [Explore the API](https://status-monitor-afzd.onrender.com/docs)
+
+[![The fictional Depot API has failed twice. The incident opens at 09:10 and the train stops at a red signal.](docs/simulator.jpg)](https://dkupratis-debug.github.io/status-monitor/#simulate)
+
+## Try it in 30 seconds
+
+1. Press **Play**. Two HTTP 503 responses open one incident at 09:10. The clock starts with the first failure at 09:05. A successful check at 09:15 closes it after ten minutes.
+2. Switch to **Rate limit** and select **09:05**. Change **Open after** from two failures to one. The same HTTP 429 now opens an incident.
+3. Choose **Missed checks** and select **09:15**. One check passed, but the last result is too old to confirm availability.
+
+The simulator runs in the browser with fictional data. Its direct link works while the API is waking up. Changing a rule affects only the simulation.
+
+## What the monitor recorded
 
 [![Night view of Status Monitor with a failed HTTP 429 check selected in the response-time chart](docs/dashboard.jpg)](https://dkupratis-debug.github.io/status-monitor/)
 
-**How much does 100% uptime tell you if a site was checked only once?** In this example, all three sites passed their single check in 24 hours. None had a fresh result. The dashboard shows the time of the last check alongside the number of observations behind each percentage.
+All three sites passed their only check in 24 hours. Each read **100%**, yet none had a fresh result. The dashboard pairs uptime with the sample count and the age of the last check so you can spot gaps. Open **Timeline** to compare services or **Status report** to copy or download a summary.
 
-[Open the public dashboard](https://dkupratis-debug.github.io/status-monitor/) without signing in. Try **Replay an incident** while the API starts. When results arrive, inspect a bar and switch to **Timeline** to find gaps.
-
-*The screenshot replays a December 11, 2026 snapshot of the public demo. HTTPBin passed 15 of 16 checks in seven days. The selected HTTP 429 is a recorded failure. The API read time is from the local preview.*
+*This second screenshot replays a December 11, 2026 snapshot of the public demo. HTTPBin passed 15 of 16 checks in seven days. The selected HTTP 429 is a recorded failure. The API read time is from the local preview.*
 
 [![CI](https://github.com/dkupratis-debug/status-monitor/actions/workflows/ci.yml/badge.svg)](https://github.com/dkupratis-debug/status-monitor/actions/workflows/ci.yml)
 [![Scheduled checks](https://github.com/dkupratis-debug/status-monitor/actions/workflows/run-checks.yml/badge.svg)](https://github.com/dkupratis-debug/status-monitor/actions/workflows/run-checks.yml)
 [![License: MIT](https://img.shields.io/github/license/dkupratis-debug/status-monitor)](LICENSE)
 
-A small uptime monitor and public status page. It stores monitors, check results, and incidents in PostgreSQL, probes each enabled URL on a schedule, and shows the result in a browser. It is a portfolio project: one API, one database, and a static page. There is no multi-tenant product and no claimed user base.
-
-**Live demo:** [https://dkupratis-debug.github.io/status-monitor/](https://dkupratis-debug.github.io/status-monitor/). Log in as `demo@example.com` / `demo-password`. The free backend may take about a minute to wake.
-
-- Status page: https://dkupratis-debug.github.io/status-monitor/
-- API: https://status-monitor-afzd.onrender.com
-- API docs: https://status-monitor-afzd.onrender.com/docs
+FastAPI records checks and incidents in PostgreSQL. React and TypeScript display those records on a static site. GitHub Actions requests scheduled checks. The free API can take about a minute to wake up.
 
 ## Demo login
 
-With `DEMO_MODE=true`, the status page reads `GET /config` and shows the fake account:
+Open **Admin**, choose **Fill demo login**, then **Log in**. The public demo account comes from `GET /config` when `DEMO_MODE=true`.
 
 - Email: `demo@example.com`
 - Password: `demo-password`
 
-Those values are published on purpose. They are not a private credential. The demo holds at most 10 monitors. New URLs must be on `MONITOR_HOST_ALLOWLIST`. Seeded rows cannot be deleted or have their URL changed. Enable, disable, rename, and interval changes are allowed. See [Demo limits](#demo-limits).
+**Everyone shares this demo. Use fictional data only.** Saved incident notes are public. The admin page warns before discarding drafts or deleting a monitor and its history. The demo holds at most 10 monitors. New URLs must be on `MONITOR_HOST_ALLOWLIST`. Seeded rows cannot be deleted or have their URL changed. Enable, disable, rename, and interval changes are allowed. See [Demo limits](#demo-limits).
 
 ## Reading the dashboard
 
@@ -36,7 +44,8 @@ Those values are published on purpose. They are not a private credential. The de
 - **Timeline** compares up to 24 recent checks per service. Select a block to see the local time range, the latest failure and any later successful check in that block. The 24-hour view uses three-hour blocks and the seven-day view uses 24-hour blocks, both ending at the snapshot time.
 - A dash marks a period with no checks. An ellipsis marks a gap in the available log when the full count cannot be confirmed. A failed check and an empty period mean different things.
 - **API read** measures how long this browser took to retrieve the status summary. Each service card shows the separate latency of its last probe.
-- The **moon** and **sun** controls switch the train scene and the entire status view between day and night. Pause stops the train and the shooting star. The scene also respects reduced motion.
+- The **moon** and **sun** switch themes across the dashboard, simulator and admin. The browser remembers your choice if local storage is available. Pause freezes the scene. Reduced motion disables animation.
+- **Status report** generates a plain text summary with UTC times, recent results and sample counts. It leaves out URLs and incident notes. You can select the text manually if clipboard access is unavailable.
 - **Checks overdue** means at least 15 minutes have passed since a check. The page updates the ages even when left open. A missing check time gives an unknown result.
 - **Refresh** reads stored results. If the request fails, the last snapshot stays visible with a warning and a retry button. A maintainer can collect new results through [Run checks](https://github.com/dkupratis-debug/status-monitor/actions/workflows/run-checks.yml) using **Run workflow**.
 - **Replay an incident** opens automatically during a slow start. Your place in the simulation stays selected when the actual results arrive. The replay runs entirely in the browser. The example uses the default two-failure threshold. It never contacts a target or writes an incident.
@@ -89,6 +98,8 @@ The static page is built in `web/` and published at `/status-monitor/`. It calls
 | `POST` | `/internal/run-checks` | `X-Run-Checks-Token` | Probe enabled monitors. Returns counts only. |
 
 `GET /status` returns `up`, `down`, or `unknown`. Uptime is a percentage to one decimal, or null when that window has no checks. The `checks_24h` and `checks_7d` fields give the full sample sizes used in those percentages, even if the log shows fewer checks. The host has no userinfo, port, path, or query. Admins can read the stored target URL with `GET /monitors`. Use public targets in the shared demo.
+
+The summary excludes checks later than its snapshot timestamp. One aggregate query per monitor counts both the 24-hour and seven-day windows, including both endpoints.
 
 A failed check streak of `INCIDENT_FAILURE_THRESHOLD` (default 2) opens one incident. The next success resolves it. A monitor has at most one open incident. An admin can also resolve an incident and set notes. Notes are public. The stored probe error is not.
 
@@ -220,7 +231,7 @@ src/status_monitor/
   incidents.py    Open and resolve incidents from check streaks
   models.py       Monitor, Check, Incident, and User
 alembic/          Schema migrations
-web/              React status page and admin login
+web/              React dashboard, local incident simulator and admin views
 .github/workflows/
   ci.yml          Lint, tests, and the image build
   run-checks.yml  Scheduled probe trigger

@@ -54,6 +54,15 @@
   4% { opacity: .95; }
   12%, 100% { transform: translate(-110px,44px); opacity: 0; }
 }
+@media (prefers-reduced-motion: no-preference) {
+  .halo { animation: glow 2s ease-in-out infinite alternate; }
+  .clouds { animation: drift 18s ease-in-out infinite alternate; }
+  @keyframes glow { to { opacity: .38; } }
+  @keyframes drift { to { transform: translateX(-44px); } }
+}
+
+/* Keep the sky and steam moving while the engine waits at a red signal. */
+.scene[data-signal="stop"] :is(.bridge, .spokes, .rod),
 .scene.paused * { animation-play-state: paused; }
 
 @keyframes cross { to { transform: translateX(-82px); } }
