@@ -2,9 +2,10 @@ import { useEffect, useState } from 'react'
 import { Admin } from './Admin.tsx'
 import { fetchConfig, requestWithDeadline } from './api.ts'
 import { CheckTrace } from './CheckTrace.tsx'
-import { IncidentReplay } from './IncidentReplay.tsx'
+import { IncidentReplay, Simulator } from './IncidentReplay.tsx'
 import { Login } from './Login.tsx'
-import { RailScene } from './RailScene.tsx'
+import { StatusReport } from './StatusReport.tsx'
+import { RailScene, type Theme } from './RailScene.tsx'
 import { Timeline } from './Timeline.tsx'
 import { clearToken, readToken, saveToken } from './session.ts'
 import type { CheckRow, Incident, MonitorState, PublicConfig } from './types.ts'
@@ -284,7 +285,7 @@ function Summary({ monitors, now }: { monitors: TimedMonitor[]; now: number }) {
       {stale === monitors.length && newest ? (
         <p>
           The last check ran <strong>{relativeAge(newest, now)}</strong>. After 15 minutes
-          without a check, availability is unknown. <a href="https://github.com/dkupratis-debug/status-monitor/actions/workflows/run-checks.yml">View check runs ↗</a>
+          without a check, availability is unknown. Refresh only reads saved checks. <a href="https://github.com/dkupratis-debug/status-monitor/actions/workflows/run-checks.yml">View check runs ↗</a>
         </p>
       ) : stale > 0 ? (
         <p>{stale} of {monitors.length} services have no result from the past 15 minutes.</p>
@@ -295,7 +296,7 @@ function Summary({ monitors, now }: { monitors: TimedMonitor[]; now: number }) {
   )
 }
 
-function Dashboard({ demo }: { demo: boolean }) {
+function Dashboard({ demo, theme }: { demo: boolean; theme: Theme }) {
   const [timeline, setTimeline] = useState(false)
   const { page, monitors, now, refresh, busy, error } = useDashboard()
   const state = error ? 'error' : page === null ? 'loading'
@@ -304,7 +305,8 @@ function Dashboard({ demo }: { demo: boolean }) {
   return (
     <>
       <section className={'banner ' + state} aria-label="Service status">
-        <RailScene />
+        <RailScene theme={theme} signal={state === 'operational' ? 'clear'
+          : state === 'outage' || state === 'partial' ? 'stop' : 'caution'} />
         <div className="intro">
           <p className="eyebrow">{demo ? 'Status · Demo' : 'Service status'}</p>
           {error ? (
@@ -328,7 +330,12 @@ function Dashboard({ demo }: { demo: boolean }) {
           )}
         </div>
       </section>
-      <IncidentReplay waiting={!page} />
+      <div className="dashboard-tools">
+        <IncidentReplay waiting={!page} />
+        {page && monitors.length > 0 && (
+          <StatusReport monitors={monitors} generatedAt={page.status.generated_at} outdated={Boolean(error)} />
+        )}
+      </div>
       {page && (
         <>
           <div className="toolbar">
@@ -397,13 +404,72 @@ function Dashboard({ demo }: { demo: boolean }) {
   )
 }
 
+type View = 'status' | 'admin' | 'simulate'
+
+function initialTheme() {
+  try {
+    return localStorage.getItem('status-monitor:theme') === 'night'
+  } catch {
+    return false
+  }
+}
+
 export function App() {
   const [config, setConfig] = useState<PublicConfig | null>(null)
-  const [view, setView] = useState<'status' | 'admin'>('status')
+  const [view, setView] = useState<View>(() => location.hash === '#simulate' ? 'simulate' : 'status')
+  const [dirty, setDirty] = useState(false)
+  const [night, setNight] = useState(initialTheme)
   const [token, setToken] = useState<string | null>(() => readToken())
+  const theme = {
+    night,
+    toggle() {
+      setNight(!night)
+      try {
+        localStorage.setItem('status-monitor:theme', night ? 'day' : 'night')
+      } catch {
+        // Storage is optional. Keep the selected theme until the page closes.
+      }
+    },
+  }
 
   useEffect(() => {
-    if (config) return
+    const label = view === 'simulate' ? 'Incident simulator · ' : view === 'admin' ? 'Admin · ' : ''
+    document.title = label + 'Status Monitor · David Kupratis'
+  }, [view])
+
+  function navigate(next: View, logout = false) {
+    if (!logout && view === next) return
+    if (dirty && !window.confirm('Discard your unsaved changes?')) return
+    setDirty(false)
+    if (logout) {
+      clearToken()
+      setToken(null)
+    }
+    // Link directly to the local simulator without requesting the public API.
+    const hash = next === 'simulate' ? '#simulate' : ''
+    history.replaceState(null, '', location.pathname + location.search + hash)
+    setView(next)
+  }
+
+  useEffect(() => {
+    function onHashChange() {
+      if (location.hash === '#simulate') {
+        if (dirty && !window.confirm('Discard your unsaved changes?')) {
+          history.replaceState(null, '', location.pathname + location.search)
+          return
+        }
+        setDirty(false)
+        setView('simulate')
+      } else if (view === 'simulate') {
+        setView('status')
+      }
+    }
+    window.addEventListener('hashchange', onHashChange)
+    return () => window.removeEventListener('hashchange', onHashChange)
+  }, [view, dirty])
+
+  useEffect(() => {
+    if (config || view === 'simulate') return
     const controller = new AbortController()
     requestWithDeadline(controller.signal, STATUS_TIMEOUT_MS, fetchConfig)
       .then((body) => {
@@ -418,7 +484,7 @@ export function App() {
   }, [config, view])
 
   return (
-    <main>
+    <main data-theme={night ? 'night' : 'day'}>
       <header className="page-header">
         <div className="brand">
           <img width="34" height="34" src={import.meta.env.BASE_URL + 'favicon.svg'} alt="" />
@@ -428,25 +494,28 @@ export function App() {
           <button
             type="button"
             aria-pressed={view === 'status'}
-            onClick={() => setView('status')}
+            onClick={() => navigate('status')}
           >
             Status
           </button>
           <button
             type="button"
+            aria-pressed={view === 'simulate'}
+            onClick={() => navigate('simulate')}
+          >
+            Simulator
+          </button>
+          <button
+            type="button"
             aria-pressed={view === 'admin'}
-            onClick={() => setView('admin')}
+            onClick={() => navigate('admin')}
           >
             Admin
           </button>
           {token === null ? null : (
             <button
               type="button"
-              onClick={() => {
-                clearToken()
-                setToken(null)
-                setView('status')
-              }}
+              onClick={() => navigate('status', true)}
             >
               Log out
             </button>
@@ -454,31 +523,35 @@ export function App() {
         </nav>
       </header>
       {view === 'admin' && config?.demo_mode ? (
-        <p className="banner demo" role="status">
-          Demo mode. Log in as {config.demo_email} / {config.demo_password}. At most{' '}
-          {config.monitor_cap} monitors. New URLs must match{' '}
-          {config.host_allowlist.length === 0
-            ? 'the host allowlist, which is empty'
-            : config.host_allowlist.join(', ')}
-          . Seeded monitors cannot be deleted or have their URL changed. Enable, disable,
-          rename, and interval changes are still allowed. Running the seed command again
-          restores the demo password and any missing seeded monitors. It does not remove
-          monitors you added.
-        </p>
+        <aside className="banner demo" aria-label="Shared demo">
+          <div>
+            <strong>Shared demo</strong>
+            {token === null && <p>Sign in with <code>{config.demo_email}</code> and <code>{config.demo_password}</code>.</p>}
+            <p>Changes and incident notes are public. Use fictional information only.</p>
+          </div>
+          <details>
+            <summary>Demo limits</summary>
+            <p>Up to {config.monitor_cap} monitors. {config.host_allowlist.length
+              ? 'Allowed hosts include ' + config.host_allowlist.join(', ') + '.'
+              : 'No hosts are approved for new URLs.'} Seeded monitors keep their URLs and cannot be deleted.</p>
+          </details>
+        </aside>
       ) : null}
       {view === 'admin' ? (
         token === null ? (
           <Login
+            demo={config?.demo_mode ? config : null}
             onSuccess={(next) => {
               saveToken(next)
               setToken(next)
             }}
           />
         ) : (
-          <Admin token={token} />
+          <Admin token={token} demo={config?.demo_mode} onDirtyChange={setDirty} />
         )
       ) : null}
-      {view === 'status' && <Dashboard demo={config?.demo_mode === true} />}
+      {view === 'status' && <Dashboard demo={config?.demo_mode === true} theme={theme} />}
+      {view === 'simulate' && <Simulator theme={theme} />}
       <footer>
         <span>David Kupratis</span>
         <a href="https://github.com/dkupratis-debug/status-monitor/actions/workflows/run-checks.yml">Check runs ↗</a>

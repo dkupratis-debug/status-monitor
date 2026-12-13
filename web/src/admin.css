@@ -1,0 +1,82 @@
+.admin-panel, .admin-form.admin-login {
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.admin-panel h1, .admin-login h1 { font-size: 1.6rem; }
+.admin-panel h3 { font-size: 1.1rem; }
+.admin-form.admin-login, .admin-form.monitor-form {
+  align-items: end;
+  grid-template-columns: minmax(0, 1fr);
+  max-width: none;
+  gap: 1rem;
+}
+
+.admin-panel label, .admin-login label {
+  min-width: 0;
+  font-size: .9rem;
+  font-weight: 650;
+}
+
+.admin-form input, .admin-panel textarea {
+  min-width: 0;
+  font-size: 1rem;
+  font-weight: 400;
+  resize: vertical;
+}
+
+.admin-form input::placeholder { color: var(--soft); }
+.admin-form button { min-height: 42px; }
+.admin-form button:disabled, .admin-panel button:disabled { cursor: not-allowed; }
+.admin-login .login-intro { align-self: center; }
+.login-intro p, .admin-panel li p, .admin-panel time, .admin-actions span, .admin-empty {
+  margin-top: .35rem;
+  color: var(--soft);
+  font-size: .86rem;
+}
+
+.admin-panel time { display: block; margin: .25rem 0 .8rem; }
+.admin-panel .admin-delete { color: var(--rust); }
+.admin-panel .admin-delete:hover { background: var(--bad-bg); }
+.admin-panel .state { text-transform: capitalize; }
+.admin-panel li .host { font-size: .8rem; }
+.admin-row, .admin-actions, .admin-feedback {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .5rem;
+}
+
+.admin-row { justify-content: space-between; }
+.admin-actions { margin-top: .8rem; }
+.admin-actions span { margin: 0; }
+.admin-panel .admin-actions button { margin: 0; }
+.admin-feedback:not(:empty), .admin-alert {
+  padding: .7rem .9rem;
+  border-radius: 9px;
+  font-size: .92rem;
+  color: var(--rust);
+  background: var(--bad-bg);
+}
+
+.admin-panel > .admin-alert, .admin-feedback:not(:empty) { margin-top: .75rem; }
+.admin-feedback:not(:empty) { background: var(--well); color: var(--ink); }
+.admin-feedback span { color: var(--soft); }
+.admin-columns { display: grid; gap: 1.5rem; }
+.admin-columns section { min-width: 0; }
+.admin-empty { margin-top: 1rem; padding: 1rem; background: var(--well); border-radius: .75rem; }
+
+@media (min-width: 760px) {
+  .admin-form.monitor-form { grid-template-columns: 1fr 1.6fr auto; }
+  .monitor-form h3 { grid-column: 1 / -1; }
+  .admin-columns { grid-template-columns: 1fr 1fr; }
+  .admin-form.admin-login { grid-template-columns: 1fr 1fr; }
+  .admin-form.admin-login .login-intro {
+    grid-row: 1 / 5;
+    padding: 1.5rem;
+    max-width: 36ch;
+  }
+}
+
+.admin-login .demo-fill { margin-top: 1rem; color: var(--green); background: var(--well); border-color: var(--edge); }
+.admin-login .demo-fill:hover { background: var(--hover); }

@@ -89,3 +89,94 @@
 @media (prefers-reduced-motion: no-preference) {
   .replay summary::after, .replay-track button { transition: 180ms ease; }
 }
+
+.simulator.stop { --signal: #ffbbac; }
+.simulator.caution { --signal: #ffdb8b; }
+.simulator.clear { --signal: #88efbf; }
+.simulator .intro h1 { font-size: clamp(2rem, 4vw, 3.05rem); }
+.console {
+  background: var(--surface);
+  border-radius: 18px;
+  border: 1px solid var(--edge);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 1.5rem;
+  padding: clamp(1rem, 3vw, 2rem);
+}
+.settings, .settings-inputs, .transport { display: flex; align-items: center; gap: .65rem; }
+.settings { justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+.settings h2 { font-size: 1.5rem; }
+.settings p { margin-top: .35rem; color: var(--soft); font-size: .92rem; }
+.settings-inputs { flex-wrap: wrap; }
+.settings label { font-size: .8rem; font-weight: 600; color: var(--soft); flex: auto; }
+.settings select {
+  display: block;
+  width: 100%;
+  margin-top: .35rem;
+  padding: .6rem;
+  font: 600 .93rem 'Segoe UI', system-ui, sans-serif;
+  color: var(--ink);
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  background: var(--well);
+}
+.console .settings, .console .replay-track { grid-column: 1 / -1; }
+.console .replay-track { gap: 1rem; }
+.console .replay-track button {
+  position: relative;
+  border-radius: 12px;
+  padding: .9rem .2rem;
+  font-size: .88rem;
+}
+.console .replay-track button + button::before {
+  position: absolute;
+  content: '';
+  top: 50%;
+  right: calc(100% + 2px);
+  width: 1rem;
+  height: 2px;
+  background: var(--edge);
+}
+.console .replay-track strong { font-size: clamp(.9rem, 2vw, 1.18rem); margin-top: .3rem; }
+.console [aria-current]::after {
+  content: '';
+  position: absolute;
+  bottom: -.52rem;
+  left: calc(50% - .42rem);
+  width: .82rem;
+  height: .82rem;
+  background: var(--result);
+  transform: rotate(45deg);
+}
+.replay-gap { --result: var(--late); --tint: var(--late-bg); }
+.reading { display: flex; align-items: center; gap: clamp(1rem, 3vw, 2rem); }
+.reading dt { color: var(--soft); font-size: .8rem; }
+.reading dd { font-weight: 650; font-size: 1.14rem; }
+.transport button { min-height: 44px; }
+.transport button:disabled { opacity: .55; cursor: default; }
+.transport button:first-child { font-size: 1.15rem; line-height: 1; }
+@media (max-width: 780px) {
+  .console { grid-template-columns: minmax(0, 1fr); gap: 1.2rem; }
+  .reading { justify-content: space-between; }
+  .settings-inputs, .transport { width: 100%; }
+  .transport button { flex: 1; }
+}
+@media (max-width: 510px) {
+  .console { padding: .9rem; }
+  .console .replay-track { gap: .32rem; }
+  .console .replay-track button + button::before { width: .32rem; }
+  .console .replay-track button { font-size: .75rem; padding: .7rem .22rem; }
+  .console .replay-track strong { font-size: .86rem; word-spacing: 3rem; }
+  .settings select { padding-inline: .25rem; font-size: .84rem; }
+  .reading { gap: .4rem; }
+  .reading dt { font-size: .72rem; }
+  .reading dd { font-size: .97rem; }
+  .transport { gap: .45rem; }
+  .transport button { padding-inline: .6rem; }
+  .replay summary { gap: .4rem; font-size: .9rem; flex-wrap: wrap; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .console .replay-track button { transition: background .2s, border-color .2s; }
+  .console [aria-current]::after { animation: arrive .3s ease-out; }
+  @keyframes arrive { from { opacity: 0; bottom: 0; } }
+}

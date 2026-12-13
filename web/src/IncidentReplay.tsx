@@ -1,24 +1,132 @@
 import { useEffect, useState } from 'react'
+import { RailScene, type Theme } from './RailScene.tsx'
+import { clock, scenarios, simulate, type Scenario } from './replayModel.ts'
 import './replay.css'
 
-const samples = [
-  {
-    time: '09:00', code: 200, title: 'Service reachable',
-    detail: 'The fictional Depot API is online. Step through two failures and a recovery to see when an incident opens and closes.',
-  },
-  {
-    time: '09:05', code: 503, title: 'First failure',
-    detail: 'The service returns an error. The monitor records the failure and waits for a second one before opening an incident.',
-  },
-  {
-    time: '09:10', code: 503, title: 'Incident opened',
-    detail: 'Two failures in a row open one incident. Its start time goes back to the first failure at 09:05.',
-  },
-  {
-    time: '09:15', code: 200, title: 'Incident resolved',
-    detail: 'The next successful check closes the incident. The recorded outage lasted 10 minutes, from 09:05 to 09:15.',
-  },
-]
+function Playback({ theme }: { theme?: Theme }) {
+  const [scenario, setScenario] = useState<Scenario>('outage')
+  const [threshold, setThreshold] = useState(2)
+  const [step, setStep] = useState(0)
+  const [playing, setPlaying] = useState(false)
+  const { codes } = scenarios[scenario]
+  const current = simulate(scenario, step, threshold)
+  const finished = step === codes.length - 1
+
+  useEffect(() => {
+    if (!playing || finished) return
+    const timer = setTimeout(() => {
+      setStep(step + 1)
+      if (step + 2 === codes.length) setPlaying(false)
+    }, 3200)
+    return () => clearTimeout(timer)
+  }, [step, playing, finished, codes.length])
+
+  function seek(index: number) {
+    setPlaying(false)
+    setStep(index)
+  }
+
+  const explanation = (
+    <div aria-live="polite" aria-atomic="true">
+      {theme
+        ? <h1>{current.title}</h1>
+        : <strong>{step + 1} / {codes.length} · {current.title}</strong>}
+      <p>{current.detail}</p>
+    </div>
+  )
+
+  return (
+    <>
+      {theme && (
+        <section className={'banner simulator ' + current.signal} aria-label="Fictional incident">
+          <RailScene theme={theme} signal={current.signal} />
+          <div className="intro">
+            <p className="eyebrow">Simulation · Depot API · {clock[step]}</p>
+            {explanation}
+            <p className="as-of">Fictional data · No requests to monitored sites</p>
+          </div>
+        </section>
+      )}
+      <div className={theme ? 'console' : 'replay-body'}>
+        {theme && (
+          <div className="settings">
+            <div>
+              <h2>Incident simulator</h2>
+              <p>Change the rule to see when an incident opens.</p>
+            </div>
+            <div className="settings-inputs">
+              <label>Scenario
+                <select value={scenario} onChange={event => {
+                  setScenario(event.target.value as Scenario)
+                  seek(0)
+                }}>
+                  {Object.entries(scenarios).map(([key, item]) => (
+                    <option key={key} value={key}>{item.label}</option>
+                  ))}
+                </select>
+              </label>
+              <label>Open after
+                <select value={threshold} onChange={event => {
+                  setThreshold(Number(event.target.value))
+                  setPlaying(false)
+                }}>
+                  <option value="1">1 failure</option>
+                  <option value="2">2 failures</option>
+                  <option value="3">3 failures</option>
+                </select>
+              </label>
+            </div>
+          </div>
+        )}
+        <div className="replay-track" role="group" aria-label="Simulated HTTP checks">
+          {codes.map((code, index) => {
+            const result = code === null ? 'No check' : 'HTTP ' + code
+            return (
+              <button
+                key={index}
+                type="button"
+                aria-label={(theme && code === null ? 'Slot ' : 'Check ') + (index + 1) + ', ' + clock[index] + ', ' + result}
+                aria-current={step === index ? 'step' : undefined}
+                className={code === null ? 'replay-gap' : code === 200 ? 'replay-pass' : 'replay-fail'}
+                onClick={() => seek(index)}
+              >
+                {clock[index]}
+                <strong>{theme ? result : code}</strong>
+              </button>
+            )
+          })}
+        </div>
+        {theme ? (
+          <dl className="reading">
+            <div><dt>Selected time</dt><dd>{clock[step]}</dd></div>
+            <div><dt>Checks passed</dt><dd>{current.passed} of {current.checked}</dd></div>
+            <div><dt>Incident</dt><dd>{current.incident}</dd></div>
+          </dl>
+        ) : explanation}
+        <div className="transport">
+          {theme && (
+            <>
+              <button aria-label="Previous check" disabled={!step} onClick={() => seek(step - 1)}>←</button>
+              <button onClick={() => {
+                if (finished) setStep(0)
+                setPlaying(!playing)
+              }}>
+                {playing ? 'Pause' : finished ? 'Replay' : 'Play'}
+              </button>
+            </>
+          )}
+          <button type="button" className="replay-next" onClick={() => seek(finished ? 0 : step + 1)}>
+            {finished ? 'Restart' : 'Next check'}
+          </button>
+        </div>
+      </div>
+    </>
+  )
+}
+
+export function Simulator({ theme }: { theme: Theme }) {
+  return <Playback theme={theme} />
+}
 
 export function IncidentReplay({ waiting = false }: { waiting?: boolean }) {
   const [expanded, setExpanded] = useState<boolean | null>(null)
@@ -31,9 +139,6 @@ export function IncidentReplay({ waiting = false }: { waiting?: boolean }) {
     return () => clearTimeout(timer)
   }, [waiting, expanded])
   const open = expanded ?? (waiting && slowStart)
-  const [step, setStep] = useState(0)
-  const current = samples[step]
-  const finished = step === samples.length - 1
 
   return (
     <details className="replay" open={open}>
@@ -48,29 +153,8 @@ export function IncidentReplay({ waiting = false }: { waiting?: boolean }) {
         Replay an incident
         <span>Simulation</span>
       </summary>
-      <div className="replay-body" onFocusCapture={() => setExpanded(true)} onClick={() => setExpanded(true)}>
-        <div className="replay-track" role="group" aria-label="Simulated HTTP checks">
-          {samples.map(({ time, code }, index) => (
-            <button
-              key={time}
-              type="button"
-              aria-label={`Check ${index + 1}, ${time}, HTTP ${code}`}
-              aria-current={step === index ? 'step' : undefined}
-              className={code === 200 ? 'replay-pass' : 'replay-fail'}
-              onClick={() => setStep(index)}
-            >
-              {time}
-              <strong>{code}</strong>
-            </button>
-          ))}
-        </div>
-        <div aria-live="polite" aria-atomic="true">
-          <strong>{step + 1} / {samples.length} · {current.title}</strong>
-          <p>{current.detail}</p>
-        </div>
-        <button type="button" className="replay-next" onClick={() => setStep(finished ? 0 : step + 1)}>
-          {finished ? 'Restart' : 'Next check'}
-        </button>
+      <div onFocusCapture={() => setExpanded(true)} onClick={() => setExpanded(true)}>
+        <Playback />
       </div>
     </details>
   )

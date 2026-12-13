@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from status_monitor.main import app
 from status_monitor.models import Check, Monitor
-from status_monitor.status import public_host, uptime_percent
+from status_monitor.status import list_status, public_host, uptime_percent
 
 NOW = datetime(2026, 12, 4, 16, 0, tzinfo=UTC)
 
@@ -158,6 +158,44 @@ def test_status_uptime_windows_and_no_data(client: TestClient, engine: object) -
 
 
 @pytest.mark.uses_database
+def test_status_uses_inclusive_windows_ending_at_snapshot(engine: object) -> None:
+    from sqlalchemy.engine import Engine
+
+    assert isinstance(engine, Engine)
+    with Session(engine) as session:
+        api = Monitor(name="API", url="https://api.example/")
+        quiet = Monitor(name="Quiet", url="https://quiet.example/")
+        session.add_all([api, quiet])
+        session.flush()
+        tick = timedelta(microseconds=1)
+        week_start = NOW - timedelta(days=7)
+        day_start = NOW - timedelta(hours=24)
+        session.add_all(
+            [
+                _check(api.id, checked_at=week_start - tick, ok=False),
+                _check(api.id, checked_at=week_start, ok=True),
+                _check(api.id, checked_at=day_start - tick, ok=True),
+                _check(api.id, checked_at=day_start, ok=False),
+                _check(api.id, checked_at=NOW, ok=True, latency_ms=17),
+                _check(api.id, checked_at=NOW + tick, ok=False),
+                _check(quiet.id, checked_at=NOW + tick, ok=True),
+            ]
+        )
+        current, pending = list_status(session, now=NOW)
+
+    assert current.state == "up"
+    assert current.last_checked_at == NOW
+    assert current.latency_ms == 17
+    assert (current.checks_24h, current.uptime_24h) == (2, 50.0)
+    assert (current.checks_7d, current.uptime_7d) == (4, 75.0)
+    assert pending.state == "unknown"
+    assert pending.last_checked_at is None
+    assert pending.latency_ms is None
+    assert (pending.checks_24h, pending.uptime_24h) == (0, None)
+    assert (pending.checks_7d, pending.uptime_7d) == (0, None)
+
+
+@pytest.mark.uses_database
 def test_status_counts_exceed_recent_history_page(
     client: TestClient, engine: object
 ) -> None:
@@ -198,7 +236,7 @@ def test_latest_check_breaks_ties_by_id(client: TestClient, engine: object) -> N
         monitor = Monitor(name="API", url="https://api.example/")
         session.add(monitor)
         session.commit()
-        same_time = NOW - timedelta(minutes=1)
+        same_time = datetime.now(UTC) - timedelta(minutes=1)
         session.add(_check(monitor.id, checked_at=same_time, ok=False, latency_ms=5))
         session.commit()
         session.add(_check(monitor.id, checked_at=same_time, ok=True, latency_ms=9))

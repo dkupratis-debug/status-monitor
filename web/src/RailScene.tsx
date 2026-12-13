@@ -24,14 +24,42 @@ function NightSky() {
   )
 }
 
+export type Theme = { night: boolean; toggle: () => void }
+type Signal = 'clear' | 'stop' | 'caution'
+
+function TrackSignal({ signal }: { signal: Signal }) {
+  const lights = { stop: '#ff5134', caution: '#ffbf32', clear: '#60ffa8' }
+  return (
+    <g transform="translate(545 112)">
+      <path d="M0 38V94" stroke="#0a2330" strokeWidth="6" />
+      <path d="M1.5 38V94" stroke="#8daca4" strokeWidth="1.5" />
+      <path fill="#112c35" d="M-10 93V88H-6V82H6V88H10V93Z" />
+      <rect x="-11" y="-7" width="22" height="54" rx="10" fill="#0a1c2a" stroke="#a1bec0" />
+      {Object.entries(lights).map(([name, color], i) => (
+        <g key={name} transform={'translate(0 ' + (i * 15 + 5) + ')'}>
+          <circle r="6" fill="#294254" stroke="#061822" />
+          {signal === name && (
+            <g fill={color}>
+              <circle r="16" className="halo" opacity=".22" />
+              <circle r="5.6" />
+              <circle r="2.5" fill="#fff" opacity=".75" />
+            </g>
+          )}
+        </g>
+      ))}
+    </g>
+  )
+}
+
 // A side view of a narrow-gauge steam train in the San Juans.
 // The camera follows the engine. Move the bridge one span per cycle.
-export function RailScene() {
+export function RailScene({ theme, signal = 'caution' }: { theme?: Theme; signal?: Signal }) {
   const [paused, setPaused] = useState(false)
-  const [night, setNight] = useState(false)
+  const [localNight, setLocalNight] = useState(false)
+  const night = theme?.night ?? localNight
   const switchScene = night ? 'Show daytime train' : 'Show nighttime train'
   return (
-    <div className={'scene' + (paused ? ' paused' : '') + (night ? ' night' : '')}>
+    <div data-signal={signal} className={'scene' + (paused ? ' paused' : '') + (night ? ' night' : '')}>
       <svg className="panorama" viewBox="0 0 620 280" aria-hidden="true" preserveAspectRatio="xMaxYMax slice">
         <defs>
           <linearGradient id="sky" x2="0" y2="1">
@@ -93,7 +121,7 @@ export function RailScene() {
           </g>
         )}
         <g stroke="#cbe7d3" fill="none" strokeLinecap="round" opacity={night ? .22 : .68}>
-          <path d="M180 46H310L277 44 254 40H232L209 45M507 83H597L573 80H550L542 83M355 69H425L400 67H379" />
+          <path className="clouds" d="M180 46H310L277 44 254 40H232L209 45M507 83H597L573 80H550L542 83M355 69H425L400 67H379" />
           <path d="M379 37h6m-3-3v6m158-16h6m-3-3v6m-226 4h4m-2-2v4" />
         </g>
         <path fill={night ? '#546598' : '#5a9993'} d="M0 138 154 48 190 95 218 76 299 138 369 82 409 116 468 93 514 125 607 53 620 90V280H0Z" />
@@ -150,10 +178,11 @@ export function RailScene() {
           <use href="#pine" transform="translate(610 102) scale(3.8)" />
           <use href="#pine" transform="translate(582 156) scale(2.5)" />
         </g>
+        <TrackSignal signal={signal} />
         <path d="M0 0H620V280H0Z" fill="url(#mist)" />
       </svg>
       <div className="scene-controls">
-        <button type="button" aria-label={switchScene} title={night ? 'Switch to day mode' : 'Switch to night mode'} onClick={() => setNight(!night)}>
+        <button type="button" aria-label={switchScene} title={night ? 'Switch to day mode' : 'Switch to night mode'} onClick={theme?.toggle ?? (() => setLocalNight(!night))}>
           <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"
             fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
             {night ? (

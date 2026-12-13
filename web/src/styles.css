@@ -25,7 +25,7 @@
   -webkit-font-smoothing: antialiased;
 }
 
-:root:has(.scene.night) {
+:root:has(main[data-theme="night"]) {
   color-scheme: dark;
   --ink: #f2f7ff;
   --soft: #b5c6da;
@@ -79,7 +79,7 @@ button:disabled { cursor: progress; opacity: .78; }
 .brand { font-size: 1.23rem; font-weight: 750; letter-spacing: -.04em; }
 .nav { gap: .2rem; border: 1px solid var(--edge); border-radius: 12px; background: var(--track); padding: 3px; }
 .nav button { background: transparent; border: 0; color: var(--soft); min-height: 36px; padding: .4rem 1.15rem; }
-.nav button:hover { color: var(--ink); }
+.nav button:not([aria-pressed="true"]):hover { color: var(--ink); }
 .nav [aria-pressed="true"] { color: var(--surface); background: var(--ink); }
 .banner:not(.demo) {
   position: relative;
@@ -228,7 +228,21 @@ td:not(:first-child) { white-space: nowrap; }
 .incidents li + li { margin-top: .7rem; }
 .incidents button { margin: .75rem .4rem 0 0; }
 .demo, .error-note { padding: 1rem; border-radius: 12px; }
-.demo { background: #e4f2ed; margin-bottom: 1rem; overflow-wrap: anywhere; }
+.demo {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  background: var(--well);
+  border: 1px solid var(--edge);
+  margin-bottom: 1rem;
+  overflow-wrap: anywhere;
+  font-size: .9rem;
+}
+.demo p { margin-top: .35rem; color: var(--soft); }
+.demo code { font-weight: 700; color: var(--ink); }
+.demo details { max-width: 32ch; }
+.demo summary { color: var(--green); font-weight: 650; }
 .admin-form { display: grid; gap: .8rem; max-width: 29rem; margin: 1rem 0 1.5rem; }
 .admin-form label, .incidents label { display: grid; gap: .25rem; }
 .admin-form input, .incidents textarea {
@@ -279,4 +293,53 @@ footer span { margin-right: auto; font-weight: 650; }
   .card dt { font-size: .75rem; }
   footer { gap: .9rem; }
   footer span { width: 100%; }
+}
+
+.nav { flex-wrap: wrap; }
+@media (max-width: 640px) {
+  .nav { width: 100%; }
+  .nav button { flex: 1 1 auto; padding-inline: .45rem; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .card, .choice button, .refresh { transition: background-color .2s, box-shadow .2s; }
+  .card:is(:hover, :focus-within) { box-shadow: 0 6px 20px #123c4010; }
+}
+
+.dashboard-tools {
+  display: grid;
+  gap: .8rem;
+  grid-template-columns: minmax(0, 1fr);
+}
+.dashboard-tools details {
+  background: var(--surface);
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  padding-inline: 1rem;
+  margin: 0;
+}
+.dashboard-tools summary {
+  min-height: 52px;
+  font-size: .92rem;
+  padding: .6rem 0;
+}
+.dashboard-tools summary span {
+  text-transform: none;
+  font: 400 .82rem/1.4 'Segoe UI', system-ui, sans-serif;
+  letter-spacing: 0;
+}
+.dashboard-tools .status-report summary::after {
+  content: '';
+  width: 7px;
+  height: 7px;
+  margin-right: 4px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.dashboard-tools .status-report[open] summary::after { transform: rotate(225deg); }
+@media (min-width: 720px) {
+  .dashboard-tools:has(.status-report):not(:has([open])) { grid-template-columns: 1fr 1fr; }
+}
+@media (max-width: 430px) {
+  .dashboard-tools summary span { display: none; }
 }
