@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { withCheckCounts } from './checkCounts.ts'
+import { checkCoverage, withCheckCounts } from './checkCounts.ts'
 import type { CheckPage, StatusMonitor } from './types.ts'
 
 const generated = Date.parse('2026-12-11T16:00:00Z')
@@ -18,6 +18,18 @@ function page(hoursAgo: number[], total = hoursAgo.length): CheckPage {
     })),
   }
 }
+
+test('coverage distinguishes unobserved, sparse and fully sampled windows', () => {
+  const coverage = (slots: number) => checkCoverage({ ...monitor, covered_slots_7d: slots }, '7d')
+  expect(coverage(0)?.percent).toBe('0%')
+  expect(coverage(1)?.percent).toBe('0.05%')
+  expect(coverage(2015)?.percent).toBe('99.95%')
+  expect(coverage(2016)?.percent).toBe('100%')
+  expect(coverage(2017)).toBeNull()
+  expect(coverage(-1)).toBeNull()
+  expect(coverage(0.5)).toBeNull()
+  expect(checkCoverage({ ...monitor, checks_24h: 288 }, '24h')).toBeNull()
+})
 
 test('counts both inclusive boundaries, excluding checks newer than the snapshot', () => {
   const recent = page([-1, 0, 24, 168, 169])

@@ -11,9 +11,10 @@ from datetime import UTC, datetime, timedelta
 from typing import Literal, NamedTuple
 from urllib.parse import urlsplit
 
-from sqlalchemy import func, select
+from sqlalchemy import extract, func, literal, select
 from sqlalchemy.orm import Session
 
+from status_monitor.config import CHECK_PERIOD
 from status_monitor.models import Check, Incident, Monitor
 
 MonitorState = Literal["up", "down", "unknown"]
@@ -43,6 +44,8 @@ class MonitorStatus:
     uptime_7d: float | None
     checks_24h: int
     checks_7d: int
+    covered_slots_24h: int
+    covered_slots_7d: int
     open_incident: OpenIncident | None
 
 
@@ -89,6 +92,8 @@ class _WindowCounts(NamedTuple):
     day_ok: int
     week_total: int
     week_ok: int
+    day_slots: int
+    week_slots: int
 
 
 def _window_counts(
@@ -97,12 +102,20 @@ def _window_counts(
     """Count both windows in a single scan of the last seven days."""
     in_day = Check.checked_at >= now - WINDOW_24H
     ok = Check.ok.is_(True)
+    # Roll back from the snapshot in five-minute periods. Count a burst once,
+    # and put an exact lower-bound sample in the oldest period of its window.
+    age = extract("epoch", literal(now) - Check.checked_at)
+    slot = func.floor(age / int(CHECK_PERIOD.total_seconds()))
+    day_slot = func.least(slot, WINDOW_24H // CHECK_PERIOD - 1)
+    week_slot = func.least(slot, WINDOW_7D // CHECK_PERIOD - 1)
     counts = session.execute(
         select(
             func.count().filter(in_day),
             func.count().filter(in_day, ok),
             func.count(),
             func.count().filter(ok),
+            func.count(day_slot.distinct()).filter(in_day),
+            func.count(week_slot.distinct()),
         ).where(
             Check.monitor_id == monitor_id,
             Check.checked_at.between(now - WINDOW_7D, now),
@@ -139,6 +152,8 @@ def monitor_status(
         uptime_7d=uptime_percent(counts.week_ok, counts.week_total),
         checks_24h=counts.day_total,
         checks_7d=counts.week_total,
+        covered_slots_24h=counts.day_slots,
+        covered_slots_7d=counts.week_slots,
         open_incident=_open_incident(session, monitor.id),
     )
 

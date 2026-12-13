@@ -44,6 +44,8 @@ class StatusMonitorRead(BaseModel):
     uptime_7d: float | None
     checks_24h: int
     checks_7d: int
+    covered_slots_24h: int
+    covered_slots_7d: int
     open_incident: OpenIncidentRead | None
 
 

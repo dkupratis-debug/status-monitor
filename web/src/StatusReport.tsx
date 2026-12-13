@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { checkCoverage } from './checkCounts.ts'
 import type { TimedMonitor } from './useDashboard.ts'
 import './report.css'
 
@@ -22,6 +23,11 @@ function utc(value: string) {
   return new Date(value).toISOString().slice(0, 19).replace('T', ' ') + ' UTC'
 }
 
+function coverage(monitor: TimedMonitor, period: '24h' | '7d') {
+  const value = checkCoverage(monitor, period)
+  return period + (value ? ' ' + value.percent + ' (' + value.ratio + ')' : ' unavailable')
+}
+
 function service(m: TimedMonitor, outdated: boolean) {
   // Leave URLs, multiline labels and incident notes out of the handoff.
   const name = /^[\p{L}\p{N} ()_-]+$/u.test(m.name) ? m.name : 'Monitor #' + m.id
@@ -31,7 +37,8 @@ function service(m: TimedMonitor, outdated: boolean) {
   return [
     name + ' — ' + status,
     m.lastCheckedAt ? 'Last check ' + utc(m.lastCheckedAt) + ' · ' + result : 'No verified check time',
-    '24h ' + uptime(m.uptime_24h, m.checks_24h) + ' · 7d ' + uptime(m.uptime_7d, m.checks_7d),
+    'Observed uptime · 24h ' + uptime(m.uptime_24h, m.checks_24h) + ' · 7d ' + uptime(m.uptime_7d, m.checks_7d),
+    'Coverage of five-minute periods · ' + coverage(m, '24h') + ' · ' + coverage(m, '7d'),
     m.open_incident && 'Incident open at snapshot since ' + utc(m.open_incident.started_at),
   ].filter(Boolean).join('\n')
 }

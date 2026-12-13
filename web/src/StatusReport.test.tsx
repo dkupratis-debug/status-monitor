@@ -20,7 +20,10 @@ test('copies and downloads the same snapshot and flags stale observations', asyn
   vi.stubGlobal('navigator', { clipboard: { writeText } })
   const fetch = vi.fn()
   vi.stubGlobal('fetch', fetch)
-  const props = { generatedAt, monitors: [{ ...example, overdue: true, lastCheckedAt: '2026-12-11T15:00:00Z' }] }
+  const props = { generatedAt, monitors: [{
+    ...example, overdue: true, lastCheckedAt: '2026-12-11T15:00:00Z',
+    covered_slots_24h: 1, covered_slots_7d: 15,
+  }] }
   const view = render(<StatusReport {...props} outdated={false} />)
   expect(screen.getByLabelText('Status report text')).not.toBeVisible()
   fireEvent.click(screen.getByText('Status report'))
@@ -30,6 +33,7 @@ test('copies and downloads the same snapshot and flags stale observations', asyn
   expect(text).toContain('Depot — Unknown (check overdue)')
   expect(text).toContain('Last check 2026-12-11 15:00:00 UTC · passed')
   expect(text).toContain('100.0% (1/1 passed) · 7d 93.8% (15/16 passed)')
+  expect(text).toContain('Coverage of five-minute periods · 24h 0.35% (1/288) · 7d 0.74% (15/')
   expect(text).not.toContain(example.host)
   fireEvent.click(screen.getByRole('button', { name: 'Copy report' }))
   expect(await screen.findByText('Report copied.')).toBeVisible()
@@ -56,4 +60,5 @@ test('selects plain text if copying fails, without inferring ambiguous counts or
   expect(field.value).toContain('Monitor #1 — Unknown')
   expect(field.value).not.toContain('example.com')
   expect(field.value).toContain('100.0% (count unknown) · 7d 98.0% (2000 checks)')
+  expect(field.value).toContain('Coverage of five-minute periods · 24h unavailable · 7d unavailable')
 })
