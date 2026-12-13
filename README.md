@@ -18,7 +18,7 @@ The simulator runs in the browser with fictional data. Its direct link works whi
 
 [![Night view of Status Monitor with a failed HTTP 429 check selected in the response-time chart](docs/dashboard.jpg)](https://dkupratis-debug.github.io/status-monitor/)
 
-All three sites passed their only check in 24 hours. Each read **100%**, yet none had a fresh result. The dashboard pairs uptime with the sample count and the age of the last check so you can spot gaps. Open **Timeline** to compare services or **Status report** to copy or download a summary.
+All three sites passed their only check in 24 hours. Each read **100%**, yet none had a fresh result. One observation covers just **1 of 288 five-minute periods (0.35%)**. The dashboard and text report now show coverage alongside observed uptime. Open **Timeline** to compare services or **Status report** to copy or download a summary.
 
 *This second screenshot replays a December 11, 2026 snapshot of the public demo. HTTPBin passed 15 of 16 checks in seven days. The selected HTTP 429 is a recorded failure. The API read time is from the local preview.*
 
@@ -26,7 +26,7 @@ All three sites passed their only check in 24 hours. Each read **100%**, yet non
 [![Scheduled checks](https://github.com/dkupratis-debug/status-monitor/actions/workflows/run-checks.yml/badge.svg)](https://github.com/dkupratis-debug/status-monitor/actions/workflows/run-checks.yml)
 [![License: MIT](https://img.shields.io/github/license/dkupratis-debug/status-monitor)](LICENSE)
 
-FastAPI records checks and incidents in PostgreSQL. React and TypeScript display those records on a static site. GitHub Actions requests scheduled checks. The free API can take about a minute to wake up.
+FastAPI records checks and incidents in PostgreSQL. React and TypeScript display those records on a static site. GitHub Actions requests scheduled checks, and an API timer picks up due work on startup and while the service is awake. The free API can take about a minute to wake up.
 
 ## Demo login
 
@@ -41,12 +41,13 @@ Open **Admin**, choose **Fill demo login**, then **Log in**. The public demo acc
 
 - **Response time** shows up to 24 checks per service, oldest to newest. Each chart scales to its own peak. Drag across the bars or focus the chart and use the arrow keys to inspect a check. Stripes mark failures and a cross marks a missing latency. **Last failure** jumps to an earlier failed check when one is available. **Check log** lists the same observations newest first.
 - **Cards** use the API's counts. If an older API omits a count, the dashboard calculates it only when the log covers the period and agrees with the reported uptime. Otherwise it displays **Count unknown**.
+- **Coverage** counts five-minute periods containing a saved check, successful or failed. Several checks in one period count once. The denominator is the entire rolling day (288 periods) or week (2,016), including time before a new monitor existed. Missing periods tell you where evidence is absent. Older APIs show **Unavailable** for coverage.
 - **Timeline** compares up to 24 recent checks per service. Select a block to see the local time range, the latest failure and any later successful check in that block. The 24-hour view uses three-hour blocks and the seven-day view uses 24-hour blocks, both ending at the snapshot time.
 - A dash marks a period with no checks. An ellipsis marks a gap in the available log when the full count cannot be confirmed. A failed check and an empty period mean different things.
 - **API read** measures how long this browser took to retrieve the status summary. Each service card shows the separate latency of its last probe.
 - The **moon** and **sun** switch themes across the dashboard, simulator and admin. The browser remembers your choice if local storage is available. Pause freezes the scene. Reduced motion disables animation.
 - **Status report** generates a plain text summary with UTC times, recent results and sample counts. It leaves out URLs and incident notes. You can select the text manually if clipboard access is unavailable.
-- **Checks overdue** means at least 15 minutes have passed since a check. The page updates the ages even when left open. A missing check time gives an unknown result.
+- **Checks overdue** means at least 15 minutes have passed since a check. The page updates the ages even when left open. A missing check time gives an unknown result. If the first snapshot has missing or overdue results, the dashboard reads it once more after 15 seconds to pick up startup checks.
 - **Refresh** reads stored results. If the request fails, the last snapshot stays visible with a warning and a retry button. A maintainer can collect new results through [Run checks](https://github.com/dkupratis-debug/status-monitor/actions/workflows/run-checks.yml) using **Run workflow**.
 - **Replay an incident** opens automatically during a slow start. Your place in the simulation stays selected when the actual results arrive. The replay runs entirely in the browser. The example uses the default two-failure threshold. It never contacts a target or writes an incident.
 
@@ -68,7 +69,15 @@ flowchart LR
   api --> targets
 ```
 
-The static page is built in `web/` and published at `/status-monitor/`. It calls the API with `VITE_API_BASE_URL`. GitHub Actions requests a run every five minutes, at minutes 03, 08, and so on through 58. Actual runs can be hours apart. The workflow waits for the public health endpoint, then sends one authenticated check request. The API probes the enabled monitors, writes checks and incidents, and serves the public summary.
+The static page is built in `web/` and published at `/status-monitor/`. It calls the API with `VITE_API_BASE_URL`. GitHub Actions requests a run every five minutes, at minutes 03, 08, and so on through 58. Actual runs can be hours apart. The workflow waits for the public health endpoint, then sends one authenticated check request.
+
+### How missed checks recover
+
+On December 13 the [latest scheduled run](https://github.com/dkupratis-debug/status-monitor/actions/runs/49079336773) had succeeded, yet the next check was more than 15 hours overdue. Retrying a failed request alone would have missed that gap.
+
+The hosted demo starts a timer with the API. It probes due monitors on startup and waits five minutes after a completed pass. An empty pass or a worker error retries after a minute. The timer and the authenticated workflow share a PostgreSQL transaction lock. After acquiring it, each skips monitors with a saved result less than five minutes old. Two overlapping calls therefore cannot turn a single failed probe into a two-failure incident. A late start collects one current observation per due monitor and leaves missed periods empty.
+
+The timer runs only while the API process is awake. [Render's free service can sleep](https://render.com/docs/free) and [GitHub can delay scheduled runs](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule). If both are idle, collection resumes on wake. The dashboard continues to flag stale results in the meantime.
 
 ## Stack
 
@@ -99,7 +108,7 @@ The static page is built in `web/` and published at `/status-monitor/`. It calls
 
 `GET /status` returns `up`, `down`, or `unknown`. Uptime is a percentage to one decimal, or null when that window has no checks. The `checks_24h` and `checks_7d` fields give the full sample sizes used in those percentages, even if the log shows fewer checks. The host has no userinfo, port, path, or query. Admins can read the stored target URL with `GET /monitors`. Use public targets in the shared demo.
 
-The summary excludes checks later than its snapshot timestamp. One aggregate query per monitor counts both the 24-hour and seven-day windows, including both endpoints.
+The summary excludes checks later than its snapshot timestamp. One aggregate query per monitor counts both the 24-hour and seven-day windows, including both endpoints. `covered_slots_24h` and `covered_slots_7d` count distinct five-minute periods working backwards from the snapshot. A check exactly at the beginning of a window belongs to its oldest period.
 
 A failed check streak of `INCIDENT_FAILURE_THRESHOLD` (default 2) opens one incident. The next success resolves it. A monitor has at most one open incident. An admin can also resolve an incident and set notes. Notes are public. The stored probe error is not.
 
@@ -201,7 +210,7 @@ Nothing in this repository creates the Neon database, the Render service, the Gi
 
 The Pages build requires an HTTPS `VITE_API_BASE_URL` repository variable with no path, query, or credentials. The localhost fallback is for local development. CI starts the Docker image through its normal entrypoint against a fresh test database and verifies that the status endpoint can read the seeded demo monitors.
 
-There is no Render cron service. The schedule is the GitHub Actions workflow.
+The timer defaults on for a hosted demo with `DEMO_MODE=true`, a check token, and a host allowlist outside dev and test. Set `CHECK_SCHEDULER_ENABLED=false` to use the workflow alone, or `true` to opt in elsewhere. A token is always required, and demo mode also requires the allowlist. The sampling target is five minutes for all enabled monitors. The stored `interval_seconds` field is reserved for future per-monitor scheduling.
 
 ## Limitations
 
@@ -222,6 +231,7 @@ src/status_monitor/
   admin_routes.py Authenticated monitor and incident changes
   auth.py         POST /auth/login
   internal.py     POST /internal/run-checks
+  scheduler.py    Startup and periodic checks while the API runs
   security.py     Argon2id passwords and JWT checks
   rate_limit.py   In-memory login limiter for this process
   seed.py         First admin and demo seed

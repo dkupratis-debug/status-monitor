@@ -5,6 +5,7 @@ serves a health check, a public status summary, and admin changes.
 ``POST /internal/run-checks`` is the only route that probes a URL.
 """
 
+import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Literal
@@ -16,19 +17,34 @@ from pydantic import BaseModel
 from status_monitor import __version__
 from status_monitor.admin_routes import router as admin_router
 from status_monitor.auth import router as auth_router
-from status_monitor.config import demo_mode, get_cors_origins, validate_secret_key
+from status_monitor.config import (
+    check_scheduler_enabled,
+    demo_mode,
+    get_cors_origins,
+    validate_secret_key,
+)
 from status_monitor.demo import DEMO_EMAIL, DEMO_MONITOR_CAP, DEMO_PASSWORD
 from status_monitor.headers import SecurityHeadersMiddleware
 from status_monitor.internal import router as internal_router
 from status_monitor.routes import router
+from status_monitor.scheduler import run_scheduler
 from status_monitor.schemas import PublicConfig
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
-    """Reject a weak signing key before the process serves traffic."""
+    """Start the optional timer after validation and drain it at shutdown."""
     validate_secret_key()
-    yield
+    if not check_scheduler_enabled():
+        yield
+        return
+    stop = asyncio.Event()
+    async with asyncio.TaskGroup() as tasks:
+        tasks.create_task(run_scheduler(stop))
+        try:
+            yield
+        finally:
+            stop.set()
 
 
 class HealthResponse(BaseModel):

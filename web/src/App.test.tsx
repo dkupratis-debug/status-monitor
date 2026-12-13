@@ -230,6 +230,8 @@ test('shows operational status, host, uptime, and recent checks', async () => {
   expect(log.getByText(/503/)).toHaveTextContent('Failed')
   expect(screen.getByText('99.5%')).toBeInTheDocument()
   expect(screen.getByText('98.0%')).toBeInTheDocument()
+  expect(screen.getByRole('article')).toHaveTextContent('24h coverage Unavailable')
+  expect(screen.getByRole('article')).toHaveTextContent('7d coverage Unavailable')
   expect(screen.getByText('Last checked')).toBeInTheDocument()
   const latestCheck = checks.checks[0].checked_at
   expect(
@@ -641,6 +643,7 @@ test('uses exact snapshot counts even if the recent log is shorter, and changes 
     ...operational, monitors: [{
       ...operational.monitors[0], last_checked_at: operational.generated_at,
       checks_24h: 25, checks_7d: 40, uptime_24h: 96, uptime_7d: 97.5,
+      covered_slots_24h: 12, covered_slots_7d: 31,
     }],
   }
   const fetch = vi.fn(async (url: string) => {
@@ -653,6 +656,9 @@ test('uses exact snapshot counts even if the recent log is shorter, and changes 
   await screen.findByText('No active incidents.')
   expect(screen.getByText('25 checks')).toBeVisible()
   expect(screen.getByText('40 checks')).toBeVisible()
+  expect(screen.getByText('4.17%')).toBeVisible()
+  expect(screen.getByText('12/288')).toBeVisible()
+  expect(screen.getByText('31/' + (2016).toLocaleString())).toBeVisible()
   expect(screen.getByText(/API read/)).toBeVisible()
   const requests = fetch.mock.calls.length
   fireEvent.click(screen.getByRole('button', { name: 'Timeline' }))

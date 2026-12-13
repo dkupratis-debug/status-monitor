@@ -32,6 +32,28 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+test('re-reads an overdue first snapshot once to pick up startup checks', async () => {
+  const stale = { ...monitor, last_checked_at: '2026-12-10T16:00:00Z' }
+  const { result, fetch } = await mount(
+    Response.json({ generated_at: generated, monitors: [stale] }),
+    Response.json({ generated_at: generated, monitors: [{ ...monitor, last_checked_at: generated }] }),
+  )
+  expect(result.current.monitors[0].overdue).toBe(true)
+  await act(async () => vi.advanceTimersByTimeAsync(15_000))
+  expect(result.current.monitors[0].overdue).toBe(false)
+  await act(async () => vi.advanceTimersByTimeAsync(60_000))
+  expect(fetch.mock.calls.filter(([url]) => url.endsWith('/status'))).toHaveLength(2)
+  expect(fetch.mock.calls.some(([url]) => url.includes('/internal/'))).toBe(false)
+})
+
+test('a manual refresh cancels the pending startup read even if data stays stale', async () => {
+  const stale = { generated_at: generated, monitors: [{ ...monitor, last_checked_at: null }] }
+  const { result, fetch } = await mount(Response.json(stale), Response.json(stale))
+  await act(async () => result.current.refresh())
+  await act(async () => vi.advanceTimersByTimeAsync(60_000))
+  expect(fetch.mock.calls.filter(([url]) => url.endsWith('/status'))).toHaveLength(2)
+})
+
 test('expires on the exact server-based boundary without polling, even with a skewed clock', async () => {
   const { result, fetch } = await mount(Response.json({ generated_at: generated, monitors: [monitor] }))
   const requests = fetch.mock.calls.length

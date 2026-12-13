@@ -1,9 +1,13 @@
 """Runtime settings read from the environment."""
 
+from datetime import timedelta
+
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from status_monitor.ssrf import parse_host_allowlist
+
+CHECK_PERIOD = timedelta(minutes=5)
 
 _DEFAULT_DATABASE_URL = (
     "postgresql+psycopg://status:status@localhost:5432/status_monitor"
@@ -56,6 +60,7 @@ class Settings(BaseSettings):
     admin_email: str = ""
     admin_password: str = ""
     run_checks_token: str = ""
+    check_scheduler_enabled: bool | None = None
     trust_proxy: str = ""
 
     @field_validator("database_url")
@@ -197,6 +202,16 @@ def get_run_checks_token() -> str | None:
     if token == "":
         return None
     return token
+
+
+def check_scheduler_enabled() -> bool:
+    """Run automatically only for a configured, hosted demo by default."""
+    enabled = get_settings().check_scheduler_enabled
+    if enabled is None:
+        enabled = demo_mode() and not allows_placeholder_secret()
+    if not enabled or not get_run_checks_token():
+        return False
+    return not demo_mode() or bool(get_monitor_host_allowlist())
 
 
 def trust_proxy() -> bool:

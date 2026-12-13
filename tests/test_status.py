@@ -139,6 +139,8 @@ def test_status_uptime_windows_and_no_data(client: TestClient, engine: object) -
     assert by_name["API"]["uptime_7d"] == 80.0
     assert by_name["API"]["checks_24h"] == 4
     assert by_name["API"]["checks_7d"] == 5
+    assert by_name["API"]["covered_slots_24h"] == 4
+    assert by_name["API"]["covered_slots_7d"] == 5
     assert by_name["Quiet"]["state"] == "unknown"
     assert by_name["Quiet"]["last_checked_at"] is None
     assert by_name["Quiet"]["latency_ms"] is None
@@ -146,6 +148,8 @@ def test_status_uptime_windows_and_no_data(client: TestClient, engine: object) -
     assert by_name["Quiet"]["uptime_7d"] is None
     assert by_name["Quiet"]["checks_24h"] == 0
     assert by_name["Quiet"]["checks_7d"] == 0
+    assert by_name["Quiet"]["covered_slots_24h"] == 0
+    assert by_name["Quiet"]["covered_slots_7d"] == 0
     assert by_name["Old"]["state"] == "down"
     assert datetime.fromisoformat(by_name["Old"]["last_checked_at"]) == (
         moment - timedelta(days=8)
@@ -188,11 +192,36 @@ def test_status_uses_inclusive_windows_ending_at_snapshot(engine: object) -> Non
     assert current.latency_ms == 17
     assert (current.checks_24h, current.uptime_24h) == (2, 50.0)
     assert (current.checks_7d, current.uptime_7d) == (4, 75.0)
+    assert (current.covered_slots_24h, current.covered_slots_7d) == (2, 3)
+    assert (pending.covered_slots_24h, pending.covered_slots_7d) == (0, 0)
     assert pending.state == "unknown"
     assert pending.last_checked_at is None
     assert pending.latency_ms is None
     assert (pending.checks_24h, pending.uptime_24h) == (0, None)
     assert (pending.checks_7d, pending.uptime_7d) == (0, None)
+
+
+@pytest.mark.uses_database
+def test_coverage_counts_distinct_periods_within_each_window(engine: object) -> None:
+    from sqlalchemy.engine import Engine
+
+    assert isinstance(engine, Engine)
+    with Session(engine) as session:
+        monitor = Monitor(name="Burst", url="https://burst.example/")
+        session.add(monitor)
+        session.flush()
+        for minutes in (0, 1, 4, 5, 1439, 1440, 1441, 10079, 10080):
+            session.add(
+                _check(
+                    monitor.id,
+                    checked_at=NOW - timedelta(minutes=minutes),
+                    ok=minutes != 5,
+                )
+            )
+        [row] = list_status(session, now=NOW)
+
+    assert (row.checks_24h, row.covered_slots_24h) == (6, 3)
+    assert (row.checks_7d, row.covered_slots_7d) == (9, 5)
 
 
 @pytest.mark.uses_database

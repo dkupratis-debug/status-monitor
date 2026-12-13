@@ -87,6 +87,7 @@ export function useDashboard() {
   useEffect(() => {
     const controller = new AbortController()
     const { signal } = controller
+    let startupRefresh: ReturnType<typeof setTimeout> | undefined
 
     async function load() {
       try {
@@ -141,7 +142,16 @@ export function useDashboard() {
         const history = Object.fromEntries(results.map(({ monitor, checks }) => [monitor.id, checks]))
         if (!signal.aborted) {
           const monitors = results.map(({ monitor }) => monitor)
-          setPage({ ...snapshot, status: { ...status, monitors }, detailsPending: false, history, active, resolved })
+          const loaded = { ...snapshot, status: { ...status, monitors }, detailsPending: false, history, active, resolved }
+          setPage(loaded)
+          // The first snapshot can race the API's startup check. Re-read once,
+          // keeping the saved results visible and never requesting a probe.
+          if (attempt === 0 && timedMonitors(loaded, generated).some(m => !m.lastCheckedAt || m.overdue)) {
+            startupRefresh = setTimeout(() => {
+              setBusy(true)
+              setAttempt(1)
+            }, 15_000)
+          }
         }
       } catch (reason) {
         if (signal.aborted) return
@@ -156,7 +166,10 @@ export function useDashboard() {
     }
 
     void load()
-    return () => controller.abort()
+    return () => {
+      controller.abort()
+      clearTimeout(startupRefresh)
+    }
   }, [attempt])
 
   const now = useObservationTime(page)

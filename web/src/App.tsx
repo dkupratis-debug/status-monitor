@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Admin } from './Admin.tsx'
 import { fetchConfig, requestWithDeadline } from './api.ts'
+import { checkCoverage } from './checkCounts.ts'
 import { CheckTrace } from './CheckTrace.tsx'
 import { IncidentReplay, Simulator } from './IncidentReplay.tsx'
 import { Login } from './Login.tsx'
@@ -171,6 +172,23 @@ function MonitorCard({
         <div>
           <dt>7d uptime</dt>
           <dd><span>{formatPercent(monitor.uptime_7d)}</span><SampleCount count={monitor.checks_7d} /></dd>
+        </div>
+        <div className="coverage">
+          <dt>Coverage<span className="samples">5 min periods</span></dt>
+          {(['24h', '7d'] as const).map(period => {
+            const coverage = checkCoverage(monitor, period)
+            return (
+              <dd key={period}>
+                <span className="visually-hidden">{period} coverage </span>
+                {coverage ? (
+                  <>
+                    <span>{coverage.percent}</span>
+                    <span className="samples">{coverage.ratio}</span>
+                  </>
+                ) : 'Unavailable'}
+              </dd>
+            )
+          })}
         </div>
         <div className="last-check">
           <dt>Last checked</dt>
@@ -343,7 +361,7 @@ function Dashboard({ demo, theme }: { demo: boolean; theme: Theme }) {
               <h2>Monitored services <span>{monitors.length}</span></h2>
               <p>{timeline
                 ? 'Compare when services were checked. Refresh reads saved results only.'
-                : 'Uptime is the share of checks that passed. Drag across a chart or use the arrow keys to inspect a check.'}</p>
+                : 'Uptime is the share of checks that passed. Coverage is the share of five-minute periods with a check.'}</p>
             </div>
             <div className="view-actions">
               {monitors.length > 0 && (

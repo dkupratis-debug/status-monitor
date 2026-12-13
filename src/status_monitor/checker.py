@@ -1,8 +1,7 @@
 """Probe monitor URLs and store one Check row per enabled monitor.
 
-``POST /internal/run-checks`` calls :func:`run_checks`. A GitHub Actions
-schedule posts to that route. ``interval_seconds`` is stored and not applied
-here.
+The API timer and authenticated workflow share a five-minute cadence.
+Direct calls to :func:`run_checks` can still probe every enabled monitor.
 
 Each hop is checked by :mod:`status_monitor.ssrf`, then requested with httpx.
 Automatic redirects stay off. The request URL host is the address that
@@ -20,10 +19,11 @@ from datetime import UTC, datetime
 from urllib.parse import urljoin
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from status_monitor.config import (
+    CHECK_PERIOD,
     get_incident_failure_threshold,
     get_monitor_host_allowlist,
 )
@@ -37,6 +37,8 @@ from status_monitor.ssrf import (
 )
 
 CHECK_TIMEOUT_SECONDS = 5.0
+# Separate from the demo create lock. Released on commit or rollback.
+_CHECK_PASS_LOCK = 582020
 MAX_REDIRECTS = 5
 _REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
 _ERROR_LIMIT = 500
@@ -192,14 +194,16 @@ def probe_url(
 def run_checks(
     session: Session,
     *,
+    due_only: bool = False,
     resolver: Resolver = resolve_host,
     transport: httpx.BaseTransport | None = None,
     allowlist: frozenset[str] | None | _DefaultAllowlist = _DEFAULT_ALLOWLIST,
     timeout: float = CHECK_TIMEOUT_SECONDS,
     max_redirects: int = MAX_REDIRECTS,
 ) -> list[Check]:
-    """Probe every enabled monitor and commit one Check per probe.
+    """Probe enabled monitors and commit one Check per probe.
 
+    Scheduled runs skip monitors checked in the last five minutes.
     Disabled monitors are left alone. ``interval_seconds`` is not read.
     After each probe, an incident is opened or resolved from the failure
     streak. The probes are committed together. A rejected URL or a timeout
@@ -208,9 +212,21 @@ def run_checks(
     """
     hosts = _allowlist(allowlist)
     threshold = get_incident_failure_threshold()
-    monitors = session.scalars(
-        select(Monitor).where(Monitor.enabled.is_(True)).order_by(Monitor.id)
-    ).all()
+    targets = select(Monitor).where(Monitor.enabled.is_(True)).order_by(Monitor.id)
+    if due_only:
+        # Serialize *before* reading the latest checks. A waiting worker sees
+        # the first worker's committed results under READ COMMITTED.
+        session.execute(
+            text("SELECT pg_advisory_xact_lock(:key)"), {"key": _CHECK_PASS_LOCK}
+        )
+        now = datetime.now(UTC)
+        recent = select(Check.id).where(
+            Check.monitor_id == Monitor.id,
+            Check.checked_at > now - CHECK_PERIOD,
+            Check.checked_at <= now,
+        )
+        targets = targets.where(~recent.exists())
+    monitors = session.scalars(targets).all()
     saved: list[Check] = []
     for monitor in monitors:
         result = probe_url(
@@ -237,7 +253,7 @@ def run_checks(
         session.flush()
         record_check_outcome(session, check, threshold=threshold)
         saved.append(check)
-    if saved:
+    if saved or due_only:
         session.commit()
         for check in saved:
             session.refresh(check)

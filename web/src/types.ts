@@ -16,6 +16,8 @@ export type StatusMonitor = {
   uptime_7d: number | null
   checks_24h?: number
   checks_7d?: number
+  covered_slots_24h?: number
+  covered_slots_7d?: number
   open_incident: OpenIncident | null
 }
 

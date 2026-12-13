@@ -11,7 +11,7 @@ from typing import Annotated
 from fastapi import APIRouter, Header, HTTPException
 
 from status_monitor.checker import run_checks
-from status_monitor.config import get_run_checks_token
+from status_monitor.config import check_scheduler_enabled, get_run_checks_token
 from status_monitor.schemas import RunChecksSummary
 from status_monitor.security import DbSession
 
@@ -35,7 +35,7 @@ def run_checks_now(
     session: DbSession,
     x_run_checks_token: Annotated[str | None, Header()] = None,
 ) -> RunChecksSummary:
-    """Run every enabled monitor once.
+    """Run enabled monitors, skipping recent checks when the timer is active.
 
     A missing configuration is 503. A missing or wrong
     ``X-Run-Checks-Token`` is 401. Both failures use one message.
@@ -49,6 +49,6 @@ def run_checks_now(
     provided = "" if x_run_checks_token is None else x_run_checks_token
     if not tokens_match(provided, expected):
         raise HTTPException(status_code=401, detail="Unauthorized")
-    checks = run_checks(session)
+    checks = run_checks(session, due_only=check_scheduler_enabled())
     ok = sum(1 for check in checks if check.ok)
     return RunChecksSummary(checked=len(checks), ok=ok, failed=len(checks) - ok)

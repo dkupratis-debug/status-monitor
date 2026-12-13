@@ -22,7 +22,9 @@ Create the first admin with `python -m status_monitor.seed` after setting `ADMIN
 
 `POST /internal/run-checks` runs one probe pass. `RUN_CHECKS_TOKEN` is required. When it is unset or blank, the route returns `503` and does not probe. The caller sends the token in `X-Run-Checks-Token`. A missing header and a wrong token both return `401` with the body `Unauthorized`. The comparison hashes both strings with SHA-256 and then uses `hmac.compare_digest`, so a different length does not return before the compare. The token is not logged and is not in the repository. GitHub Actions stores it as the secret `RUN_CHECKS_TOKEN`. The workflow also needs `STATUS_MONITOR_API_URL`. If either secret is empty, the workflow prints a notice and exits successfully.
 
-The response is `checked`, `ok`, and `failed`. It does not include URLs or probe errors.
+The response is `checked`, `ok`, and `failed`. It does not include URLs or probe errors. When the API timer is enabled, a request can return zero checks because all enabled monitors already have recent observations.
+
+The timer uses the same probe validation and database lock as the authenticated request. It requires a configured check token and, in demo mode, a host allowlist. Set `CHECK_SCHEDULER_ENABLED=false` to disable it. Public reads access saved results only.
 
 ## SSRF
 

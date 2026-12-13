@@ -192,6 +192,16 @@ button:disabled { cursor: progress; opacity: .78; }
 }
 .card dt { color: var(--soft); font-size: .8rem; }
 .card dd { font-size: clamp(1.05rem, 1.56vw, 1.38rem); font-weight: 660; letter-spacing: -.03em; }
+.coverage {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: baseline;
+  border-block: 1px solid var(--edge);
+  padding-block: .65rem;
+}
+.coverage dt, .coverage dd { font-size: .85rem; color: var(--ink); font-weight: 650; letter-spacing: normal; }
+.coverage .samples { font-size: .78rem; }
 .last-check { grid-column: 1 / -1; }
 .last-check dt, .last-check dd { display: inline; font-size: .85rem; font-weight: 400; letter-spacing: normal; }
 .last-check strong { margin-left: .4rem; }

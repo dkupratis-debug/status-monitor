@@ -92,8 +92,12 @@ def _reset_login_limiter() -> Iterator[None]:
 
 
 @pytest.fixture(autouse=True)
-def _isolate_monitor_tests(request: pytest.FixtureRequest) -> Iterator[None]:
+def _isolate_monitor_tests(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[None]:
     """Point the app at the test database and clear it before each test."""
+    # Only timer tests opt in, with a test session factory or a fake worker.
+    monkeypatch.setenv("CHECK_SCHEDULER_ENABLED", "false")
     if request.node.get_closest_marker("uses_database") is None:
         yield
         return

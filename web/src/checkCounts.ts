@@ -1,6 +1,19 @@
 import type { CheckPage, StatusMonitor } from './types.ts'
 
 const DAY_MS = 86_400_000
+const SLOTS_PER_DAY = 24 * 60 / 5
+const percent = new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 2 })
+
+/** A burst of checks can cover just one five-minute period. Only use the API's distinct count. */
+export function checkCoverage(monitor: StatusMonitor, period: '24h' | '7d') {
+  const slots = period === '24h' ? monitor.covered_slots_24h : monitor.covered_slots_7d
+  const total = period === '24h' ? SLOTS_PER_DAY : SLOTS_PER_DAY * 7
+  if (slots === undefined || !Number.isInteger(slots) || slots < 0 || slots > total) return null
+  return {
+    percent: percent.format(slots / total),
+    ratio: slots.toLocaleString() + '/' + total.toLocaleString(),
+  }
+}
 
 /** Older versions of /status return percentages without their denominators. */
 export function withCheckCounts(monitor: StatusMonitor, page: CheckPage, generated: number): StatusMonitor {
