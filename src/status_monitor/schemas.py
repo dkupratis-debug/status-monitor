@@ -5,6 +5,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
+from status_monitor.timeline import TimelineBlock
+
 
 class MonitorRead(BaseModel):
     """A monitor as stored. Check history is not included.
@@ -46,6 +48,8 @@ class StatusMonitorRead(BaseModel):
     checks_7d: int
     covered_slots_24h: int
     covered_slots_7d: int
+    timeline_24h: list[TimelineBlock]
+    timeline_7d: list[TimelineBlock]
     open_incident: OpenIncidentRead | None
 
 

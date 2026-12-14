@@ -54,6 +54,8 @@ def read_status(session: DbSession) -> StatusRead:
             checks_7d=item.checks_7d,
             covered_slots_24h=item.covered_slots_24h,
             covered_slots_7d=item.covered_slots_7d,
+            timeline_24h=item.timeline_24h,
+            timeline_7d=item.timeline_7d,
             open_incident=(
                 None
                 if item.open_incident is None

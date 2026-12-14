@@ -1,12 +1,94 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { RailScene, type Theme } from './RailScene.tsx'
-import { clock, scenarios, simulate, type Scenario } from './replayModel.ts'
+import { clock, evaluateRule, replaySettings, scenarios, simulate, thresholds, type Scenario } from './replayModel.ts'
 import './replay.css'
 
+function ruleMark(code: number | null, index: number, opened: number) {
+  if (code === null) return 'missed'
+  if (code === 200) return 'pass'
+  if (opened < 0 || index < opened) return 'pending'
+  return index === opened ? 'triggered' : 'ongoing'
+}
+
+function CompareRules({ scenario, threshold, choose }: {
+  scenario: Scenario
+  threshold: number
+  choose: (rule: number, step: number) => void
+}) {
+  const { codes } = scenarios[scenario]
+  const last = codes.length - 1
+  return (
+    <section className="compare-rules" aria-labelledby="compare-title">
+      <h3 id="compare-title">Compare rules over the full 15 minutes</h3>
+      <p>Each diamond marks when an incident opens. Choose a rule to jump there or see the final result.</p>
+      <div className="rule-options">
+        {thresholds.map(rule => {
+          const { opened, start, end, checked } = evaluateRule(scenario, last, rule)
+          const active = rule === threshold
+          return (
+            <button key={rule} type="button" aria-pressed={active}
+              onClick={() => choose(rule, opened < 0 ? last : opened)}>
+              <span className="rule-name">
+                {rule} {rule === 1 ? 'failure' : 'failures'}
+                {active && <span aria-hidden="true">✓ Selected</span>}
+              </span>{' '}
+              <span className="rule-track" aria-hidden="true">
+                {codes.map((code, i) => (
+                  <span key={i} className={ruleMark(code, i, opened)} />
+                ))}
+              </span>
+              <strong>{opened < 0 ? 'No incident' : 'Opened at ' + clock[opened]}</strong>{' '}
+              {opened < 0 ? (
+                <span>{checked < codes.length ? 'Missing checks do not count as failures.' : 'Service recovered before the rule fired.'}</span>
+              ) : (
+                <span>Start {clock[start]} · {5 * (opened - start)} min delay{' '}<br />
+                  {end < 0 ? 'Still open at ' + clock[last] : 'Resolved at ' + clock[end]}
+                </span>
+              )}
+            </button>
+          )
+        })}
+      </div>
+    </section>
+  )
+}
+
+function CopyScenario({ link, pause }: { link: string; pause: () => void }) {
+  const [feedback, setFeedback] = useState<'copied' | 'manual'>()
+  const field = useRef<HTMLInputElement>(null)
+  async function copy() {
+    pause()
+    try {
+      await navigator.clipboard.writeText(link)
+      setFeedback('copied')
+    } catch {
+      setFeedback('manual')
+      field.current?.focus()
+      field.current?.select()
+    }
+  }
+  return (
+    <div className="scenario-share">
+      <button type="button" onClick={copy}>
+        <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+          <rect x="8" y="8" width="13" height="13" rx="2" />
+          <path d="M4 16a2 2 0 0 1-1-2V5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 1" />
+        </svg>
+        Copy scenario link
+      </button>
+      <span role="status">
+        {feedback === 'copied' ? 'Link copied.' : feedback === 'manual'
+          ? 'Copy the selected link manually.' : 'The link opens at the selected time with this rule.'}
+      </span>
+      {feedback === 'manual' && (
+        <input ref={field} aria-label="Scenario link" value={link} readOnly autoFocus onFocus={event => event.target.select()} />
+      )}
+    </div>
+  )
+}
+
 function Playback({ theme }: { theme?: Theme }) {
-  const [scenario, setScenario] = useState<Scenario>('outage')
-  const [threshold, setThreshold] = useState(2)
-  const [step, setStep] = useState(0)
+  const [{ scenario, threshold, step }, setSettings] = useState(() => replaySettings(theme ? location.hash : ''))
   const [playing, setPlaying] = useState(false)
   const { codes } = scenarios[scenario]
   const current = simulate(scenario, step, threshold)
@@ -15,16 +97,21 @@ function Playback({ theme }: { theme?: Theme }) {
   useEffect(() => {
     if (!playing || finished) return
     const timer = setTimeout(() => {
-      setStep(step + 1)
+      setSettings(previous => ({ ...previous, step: step + 1 }))
       if (step + 2 === codes.length) setPlaying(false)
     }, 3200)
     return () => clearTimeout(timer)
   }, [step, playing, finished, codes.length])
 
-  function seek(index: number) {
+  function seek(index: number, rule = threshold, fixture = scenario) {
     setPlaying(false)
-    setStep(index)
+    setSettings({ scenario: fixture, step: index, threshold: rule })
   }
+
+  // Keep search parameters and unrelated fragments out of copied links.
+  const link = theme && ['http:', 'https:'].includes(location.protocol)
+    ? location.origin + location.pathname + '#simulate?scenario=' + scenario + '&step=' + step + '&threshold=' + threshold
+    : null
 
   const explanation = (
     <div aria-live="polite" aria-atomic="true">
@@ -56,23 +143,17 @@ function Playback({ theme }: { theme?: Theme }) {
             </div>
             <div className="settings-inputs">
               <label>Scenario
-                <select value={scenario} onChange={event => {
-                  setScenario(event.target.value as Scenario)
-                  seek(0)
-                }}>
+                <select value={scenario} onChange={event => seek(0, threshold, event.target.value as Scenario)}>
                   {Object.entries(scenarios).map(([key, item]) => (
                     <option key={key} value={key}>{item.label}</option>
                   ))}
                 </select>
               </label>
               <label>Open after
-                <select value={threshold} onChange={event => {
-                  setThreshold(Number(event.target.value))
-                  setPlaying(false)
-                }}>
-                  <option value="1">1 failure</option>
-                  <option value="2">2 failures</option>
-                  <option value="3">3 failures</option>
+                <select value={threshold} onChange={event => seek(step, Number(event.target.value))}>
+                  {thresholds.map(rule => (
+                    <option key={rule} value={rule}>{rule} {rule === 1 ? 'failure' : 'failures'}</option>
+                  ))}
                 </select>
               </label>
             </div>
@@ -108,7 +189,7 @@ function Playback({ theme }: { theme?: Theme }) {
             <>
               <button aria-label="Previous check" disabled={!step} onClick={() => seek(step - 1)}>←</button>
               <button onClick={() => {
-                if (finished) setStep(0)
+                if (finished) seek(0)
                 setPlaying(!playing)
               }}>
                 {playing ? 'Pause' : finished ? 'Replay' : 'Play'}
@@ -119,6 +200,12 @@ function Playback({ theme }: { theme?: Theme }) {
             {finished ? 'Restart' : 'Next check'}
           </button>
         </div>
+        {theme && (
+          <>
+            <CompareRules scenario={scenario} threshold={threshold} choose={(rule, index) => seek(index, rule)} />
+            {link && <CopyScenario key={link} link={link} pause={() => setPlaying(false)} />}
+          </>
+        )}
       </div>
     </>
   )

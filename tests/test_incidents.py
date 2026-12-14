@@ -52,7 +52,7 @@ def _add(
     )
     session.add(check)
     session.flush()
-    record_check_outcome(session, check, threshold=threshold)
+    record_check_outcome(session, check, threshold=threshold, as_of=when)
     session.commit()
     return check
 
@@ -146,6 +146,52 @@ def test_success_with_no_incident_is_a_no_op(engine: object) -> None:
         monitor = _monitor(session)
         _add(session, monitor, ok=True, when=NOW, threshold=2)
         assert session.query(Incident).count() == 0
+
+
+@pytest.mark.uses_database
+@pytest.mark.parametrize("future_ok", [True, False])
+def test_future_checks_do_not_change_a_current_streak(
+    engine: object, future_ok: bool
+) -> None:
+    from sqlalchemy.engine import Engine
+
+    assert isinstance(engine, Engine)
+    with Session(engine) as session:
+        monitor = _monitor(session)
+        future = Check(
+            monitor_id=monitor.id, checked_at=NOW + timedelta(hours=1), ok=future_ok
+        )
+        session.add(future)
+        first = NOW - timedelta(minutes=5)
+        _add(session, monitor, ok=False, when=first)
+        assert _open_rows(session, monitor.id) == []
+        _add(session, monitor, ok=False, when=NOW)
+        record_check_outcome(session, future, as_of=NOW)
+        [incident] = _open_rows(session, monitor.id)
+        assert incident.started_at == first
+
+
+@pytest.mark.uses_database
+def test_replaying_older_results_cannot_change_a_newer_incident(engine: object) -> None:
+    from sqlalchemy.engine import Engine
+
+    assert isinstance(engine, Engine)
+    with Session(engine) as session:
+        monitor = _monitor(session)
+        success = _add(session, monitor, ok=True, when=NOW)
+        _add(session, monitor, ok=False, when=NOW, threshold=1, error="HTTP 502")
+        # A delayed response gets a larger id but an older observation time.
+        old = Check(
+            monitor_id=monitor.id, checked_at=NOW - timedelta(minutes=5), ok=False
+        )
+        session.add(old)
+        session.flush()
+        record_check_outcome(session, old, threshold=1, as_of=NOW)
+        [incident] = _open_rows(session, monitor.id)
+        assert incident.last_error == "HTTP 502"
+        # Same timestamp as the current failure, but a smaller check id.
+        record_check_outcome(session, success, as_of=NOW)
+        assert _open_rows(session, monitor.id) == [incident]
 
 
 @pytest.mark.uses_database
@@ -281,7 +327,9 @@ def test_threshold_above_five_hundred_still_opens(engine: object) -> None:
         ]
         session.add_all(checks)
         session.flush()
-        record_check_outcome(session, checks[-1], threshold=501)
+        record_check_outcome(
+            session, checks[-1], threshold=501, as_of=checks[-1].checked_at
+        )
         session.commit()
         opened = _open_rows(session, monitor.id)
         assert len(opened) == 1

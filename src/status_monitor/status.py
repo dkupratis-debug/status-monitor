@@ -6,20 +6,24 @@ The last recorded state comes from the newest check at or before the
 snapshot time, even when that check is older than seven days.
 """
 
-from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
-from typing import Literal, NamedTuple
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from typing import Literal
 from urllib.parse import urlsplit
 
-from sqlalchemy import extract, func, literal, select
-from sqlalchemy.orm import Session
+from sqlalchemy import and_, select
+from sqlalchemy.orm import Session, aliased, load_only
 
-from status_monitor.config import CHECK_PERIOD
 from status_monitor.models import Check, Incident, Monitor
+from status_monitor.timeline import (
+    DAY_BLOCKS,
+    WEEK_BLOCKS,
+    Observation,
+    TimelineBlock,
+    timeline_rollups,
+)
 
 MonitorState = Literal["up", "down", "unknown"]
-WINDOW_24H = timedelta(hours=24)
-WINDOW_7D = timedelta(days=7)
 
 
 @dataclass(frozen=True)
@@ -46,6 +50,8 @@ class MonitorStatus:
     checks_7d: int
     covered_slots_24h: int
     covered_slots_7d: int
+    timeline_24h: list[TimelineBlock]
+    timeline_7d: list[TimelineBlock]
     open_incident: OpenIncident | None
 
 
@@ -78,94 +84,112 @@ def _state(check: Check | None) -> MonitorState:
     return "down"
 
 
-def _latest_check(session: Session, monitor_id: int, *, now: datetime) -> Check | None:
-    return session.scalars(
-        select(Check)
-        .where(Check.monitor_id == monitor_id, Check.checked_at <= now)
-        .order_by(Check.checked_at.desc(), Check.id.desc())
-        .limit(1)
-    ).first()
-
-
-class _WindowCounts(NamedTuple):
-    day_total: int
-    day_ok: int
-    week_total: int
-    week_ok: int
-    day_slots: int
-    week_slots: int
-
-
-def _window_counts(
-    session: Session, monitor_id: int, *, now: datetime
-) -> _WindowCounts:
-    """Count both windows in a single scan of the last seven days."""
-    in_day = Check.checked_at >= now - WINDOW_24H
-    ok = Check.ok.is_(True)
-    # Roll back from the snapshot in five-minute periods. Count a burst once,
-    # and put an exact lower-bound sample in the oldest period of its window.
-    age = extract("epoch", literal(now) - Check.checked_at)
-    slot = func.floor(age / int(CHECK_PERIOD.total_seconds()))
-    day_slot = func.least(slot, WINDOW_24H // CHECK_PERIOD - 1)
-    week_slot = func.least(slot, WINDOW_7D // CHECK_PERIOD - 1)
-    counts = session.execute(
-        select(
-            func.count().filter(in_day),
-            func.count().filter(in_day, ok),
-            func.count(),
-            func.count().filter(ok),
-            func.count(day_slot.distinct()).filter(in_day),
-            func.count(week_slot.distinct()),
-        ).where(
-            Check.monitor_id == monitor_id,
-            Check.checked_at.between(now - WINDOW_7D, now),
-        )
-    ).one()
-    return _WindowCounts(*counts)
-
-
-def _open_incident(session: Session, monitor_id: int) -> OpenIncident | None:
-    row = session.scalars(
-        select(Incident)
-        .where(Incident.monitor_id == monitor_id, Incident.resolved_at.is_(None))
-        .limit(1)
-    ).first()
-    if row is None:
+def _observation(check: Check | None) -> Observation | None:
+    if check is None:
         return None
-    return OpenIncident(id=row.id, started_at=row.started_at)
+    return Observation(check.checked_at, check.ok, check.status_code, check.latency_ms)
 
 
-def monitor_status(
-    session: Session, monitor: Monitor, *, now: datetime
-) -> MonitorStatus:
-    """Summarize one monitor at ``now``."""
-    latest = _latest_check(session, monitor.id, now=now)
-    counts = _window_counts(session, monitor.id, now=now)
-    return MonitorStatus(
-        id=monitor.id,
-        name=monitor.name,
-        host=public_host(monitor.url),
-        state=_state(latest),
-        last_checked_at=None if latest is None else latest.checked_at,
-        latency_ms=None if latest is None else latest.latency_ms,
-        uptime_24h=uptime_percent(counts.day_ok, counts.day_total),
-        uptime_7d=uptime_percent(counts.week_ok, counts.week_total),
-        checks_24h=counts.day_total,
-        checks_7d=counts.week_total,
-        covered_slots_24h=counts.day_slots,
-        covered_slots_7d=counts.week_slots,
-        open_incident=_open_incident(session, monitor.id),
+@dataclass
+class _Summary:
+    monitor: Monitor
+    newest: Check | None
+    incident: Incident | None
+    day: list[TimelineBlock] = field(
+        default_factory=lambda: [TimelineBlock()] * DAY_BLOCKS
     )
+    week: list[TimelineBlock] = field(
+        default_factory=lambda: [TimelineBlock()] * WEEK_BLOCKS
+    )
+
+    def status(self) -> MonitorStatus:
+        """Derive the card totals from the blocks so both views always agree."""
+        day_total = sum(block.checks for block in self.day)
+        week_total = sum(block.checks for block in self.week)
+        return MonitorStatus(
+            id=self.monitor.id,
+            name=self.monitor.name,
+            host=public_host(self.monitor.url),
+            state=_state(self.newest),
+            last_checked_at=self.newest.checked_at if self.newest else None,
+            latency_ms=self.newest.latency_ms if self.newest else None,
+            uptime_24h=uptime_percent(sum(b.passed for b in self.day), day_total),
+            uptime_7d=uptime_percent(sum(b.passed for b in self.week), week_total),
+            checks_24h=day_total,
+            checks_7d=week_total,
+            covered_slots_24h=sum(b.covered_slots for b in self.day),
+            covered_slots_7d=sum(b.covered_slots for b in self.week),
+            timeline_24h=self.day,
+            timeline_7d=self.week,
+            open_incident=(
+                OpenIncident(self.incident.id, self.incident.started_at)
+                if self.incident
+                else None
+            ),
+        )
 
 
 def list_status(
     session: Session, *, now: datetime | None = None
 ) -> list[MonitorStatus]:
-    """Return enabled monitors, ordered by name then id."""
+    """Read all enabled monitors in one statement and one consistent snapshot."""
     moment = datetime.now(UTC) if now is None else now
-    monitors = session.scalars(
-        select(Monitor)
+    blocks = timeline_rollups(moment)
+    # The last reading may predate both windows. Use the monitor/time index
+    # to include that reading without scanning all historical checks.
+    newest_id = (
+        select(Check.id)
+        .where(Check.monitor_id == Monitor.id, Check.checked_at <= moment)
+        .order_by(Check.checked_at.desc(), Check.id.desc())
+        .limit(1)
+        .correlate(Monitor)
+        .scalar_subquery()
+    )
+    newest = aliased(Check, name="newest")
+    latest = aliased(Check, name="latest")
+    failure = aliased(Check, name="failure")
+    statement = (
+        select(Monitor, newest, Incident, blocks, latest, failure)
+        .select_from(Monitor)
+        .outerjoin(newest, newest.id == newest_id)
+        .outerjoin(
+            Incident,
+            and_(Incident.monitor_id == Monitor.id, Incident.resolved_at.is_(None)),
+        )
+        .outerjoin(blocks, blocks.c.monitor_id == Monitor.id)
+        .outerjoin(latest, latest.id == blocks.c.latest_id)
+        .outerjoin(failure, failure.id == blocks.c.failure_id)
+        .options(
+            load_only(Monitor.id, Monitor.name, Monitor.url),
+            load_only(Incident.id, Incident.started_at),
+            load_only(
+                newest.checked_at, newest.ok, newest.status_code, newest.latency_ms
+            ),
+            load_only(
+                latest.checked_at, latest.ok, latest.status_code, latest.latency_ms
+            ),
+            load_only(
+                failure.checked_at, failure.ok, failure.status_code, failure.latency_ms
+            ),
+        )
         .where(Monitor.enabled.is_(True))
         .order_by(Monitor.name.asc(), Monitor.id.asc())
-    ).all()
-    return [monitor_status(session, monitor, now=moment) for monitor in monitors]
+    )
+    summaries: dict[int, _Summary] = {}
+    for row in session.execute(statement):
+        monitor = row.Monitor
+        if monitor.id not in summaries:
+            summaries[monitor.id] = _Summary(monitor, row.newest, row.Incident)
+        if row.block_age is None:
+            continue
+        summary = summaries[monitor.id]
+        timeline = summary.day if row.is_day else summary.week
+        timeline[-1 - row.block_age] = TimelineBlock(
+            checks=row.checks,
+            passed=row.passed,
+            covered_slots=row.covered_slots,
+            p95_ms=row.p95_ms,
+            latest=_observation(row.latest),
+            latest_failure=_observation(row.failure),
+        )
+    return [summary.status() for summary in summaries.values()]

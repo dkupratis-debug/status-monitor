@@ -5,6 +5,16 @@ export type OpenIncident = {
   started_at: string
 }
 
+export type Observation = Omit<CheckRow, 'id'>
+export type TimelineBucket = {
+  checks: number
+  passed: number
+  covered_slots: number
+  p95_ms: number | null
+  latest: Observation | null
+  latest_failure: Observation | null
+}
+
 export type StatusMonitor = {
   id: number
   name: string
@@ -18,6 +28,8 @@ export type StatusMonitor = {
   checks_7d?: number
   covered_slots_24h?: number
   covered_slots_7d?: number
+  timeline_24h?: TimelineBucket[]
+  timeline_7d?: TimelineBucket[]
   open_incident: OpenIncident | null
 }
 

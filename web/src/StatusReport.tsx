@@ -1,15 +1,20 @@
 import { useRef, useState } from 'react'
 import { checkCoverage } from './checkCounts.ts'
+import { fullTimeline, reportName, type Period } from './historyModel.ts'
 import type { TimedMonitor } from './useDashboard.ts'
 import './report.css'
 
-type Props = { monitors: TimedMonitor[]; generatedAt: string; outdated: boolean }
+type Props = { monitors: TimedMonitor[]; generatedAt: string; outdated: boolean; sample?: boolean }
 
-function uptime(percent: number | null, count?: number) {
+function uptime(m: TimedMonitor, period: Period) {
+  const percent = period === '24h' ? m.uptime_24h : m.uptime_7d
+  const count = period === '24h' ? m.checks_24h : m.checks_7d
   if (count === 0) return 'no checks'
   if (percent === null) return 'unavailable'
   const rate = percent.toFixed(1) + '%'
   if (count === undefined) return rate + ' (count unknown)'
+  const full = fullTimeline(m, period)
+  if (full) return rate + ' (' + full.passed + '/' + count + ' passed)'
   // At one decimal of precision, large samples can have multiple possible numerators.
   const passed = Math.round(percent * count / 100)
   if (count < 1000 && Math.abs(100 * passed / count - percent) <= 0.05 + 1e-9) {
@@ -30,25 +35,28 @@ function coverage(monitor: TimedMonitor, period: '24h' | '7d') {
 
 function service(m: TimedMonitor, outdated: boolean) {
   // Leave URLs, multiline labels and incident notes out of the handoff.
-  const name = /^[\p{L}\p{N} ()_-]+$/u.test(m.name) ? m.name : 'Monitor #' + m.id
+  const name = reportName(m)
+  const lastFailure = fullTimeline(m, '7d')?.buckets.findLast(b => b.latest_failure)?.latest_failure
   const status = outdated ? 'Unknown (refresh failed)' : m.overdue ? 'Unknown (check overdue)'
     : !m.lastCheckedAt || m.state === 'unknown' ? 'Unknown' : m.state === 'up' ? 'Up' : 'Down'
   const result = m.state === 'up' ? 'passed' : m.state === 'down' ? 'failed' : 'unverified'
   return [
     name + ' — ' + status,
     m.lastCheckedAt ? 'Last check ' + utc(m.lastCheckedAt) + ' · ' + result : 'No verified check time',
-    'Observed uptime · 24h ' + uptime(m.uptime_24h, m.checks_24h) + ' · 7d ' + uptime(m.uptime_7d, m.checks_7d),
+    'Observed uptime · 24h ' + uptime(m, '24h') + ' · 7d ' + uptime(m, '7d'),
     'Coverage of five-minute periods · ' + coverage(m, '24h') + ' · ' + coverage(m, '7d'),
+    lastFailure && 'Last failure in 7d · ' + utc(lastFailure.checked_at) + ' · ' +
+      (lastFailure.status_code === null ? 'No HTTP response' : 'HTTP ' + lastFailure.status_code),
     m.open_incident && 'Incident open at snapshot since ' + utc(m.open_incident.started_at),
   ].filter(Boolean).join('\n')
 }
 
-export function StatusReport({ monitors, generatedAt, outdated }: Props) {
+export function StatusReport({ monitors, generatedAt, outdated, sample = false }: Props) {
   const field = useRef<HTMLTextAreaElement>(null)
   const [feedback, setFeedback] = useState<{ text: string; message: string }>()
   if (!monitors.length) return null
   const text = [
-    'Status Monitor · Snapshot ' + utc(generatedAt),
+    (sample ? 'Fictional example · ' : '') + 'Status Monitor · Snapshot ' + utc(generatedAt),
     ...monitors.map(m => service(m, outdated)),
   ].join('\n\n')
 
@@ -75,7 +83,7 @@ export function StatusReport({ monitors, generatedAt, outdated }: Props) {
       <textarea ref={field} aria-label="Status report text" readOnly value={text} rows={9} />
       <div>
         <button type="button" onClick={copy}>Copy report</button>
-        <a download="status-report.txt" href={'data:text/plain;charset=utf-8,' + encodeURIComponent(text)}>Download .txt</a>
+        <a download={sample ? 'sample-report.txt' : 'status-report.txt'} href={'data:text/plain;charset=utf-8,' + encodeURIComponent(text)}>Download .txt</a>
         <span aria-live="polite">{feedback?.text === text && feedback.message}</span>
       </div>
     </details>

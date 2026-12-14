@@ -3,6 +3,7 @@ import { Admin } from './Admin.tsx'
 import { fetchConfig, requestWithDeadline } from './api.ts'
 import { checkCoverage } from './checkCounts.ts'
 import { CheckTrace } from './CheckTrace.tsx'
+import { ExampleWeek } from './ExampleWeek.tsx'
 import { IncidentReplay, Simulator } from './IncidentReplay.tsx'
 import { Login } from './Login.tsx'
 import { StatusReport } from './StatusReport.tsx'
@@ -278,7 +279,7 @@ function Loading() {
       <p>See which sites responded, how fast they were and when each was last checked.</p>
       <p className="waiting">
         <span aria-hidden="true">{seconds}s</span>
-        The first load can take a minute. Try the simulation below while you wait.
+        The first load can take a minute. <a href="#example">Explore a fictional week of checks →</a>
       </p>
     </>
   )
@@ -381,8 +382,9 @@ function Dashboard({ demo, theme }: { demo: boolean; theme: Theme }) {
             </div>
           </div>
           {monitors.length > 0 && (timeline ? (
-            page.detailsPending ? <p className="muted">Loading timeline…</p> : (
-              <Timeline monitors={monitors} history={page.history} generatedAt={page.status.generated_at} />
+            page.detailsPending && monitors.some(m => !m.timeline_24h || !m.timeline_7d)
+              ? <p className="muted">Loading timeline…</p> : (
+              <Timeline key={page.status.generated_at} monitors={monitors} history={page.history} generatedAt={page.status.generated_at} />
             )
           ) : (
             <section className="cards" aria-label="Monitors">
@@ -422,7 +424,12 @@ function Dashboard({ demo, theme }: { demo: boolean; theme: Theme }) {
   )
 }
 
-type View = 'status' | 'admin' | 'simulate'
+type View = 'status' | 'admin' | 'simulate' | 'example'
+
+function hashView(): View {
+  if (location.hash === '#simulate' || location.hash.startsWith('#simulate?')) return 'simulate'
+  return location.hash === '#example' ? 'example' : 'status'
+}
 
 function initialTheme() {
   try {
@@ -434,7 +441,8 @@ function initialTheme() {
 
 export function App() {
   const [config, setConfig] = useState<PublicConfig | null>(null)
-  const [view, setView] = useState<View>(() => location.hash === '#simulate' ? 'simulate' : 'status')
+  const [view, setView] = useState<View>(hashView)
+  const [scenarioHash, setScenarioHash] = useState(location.hash)
   const [dirty, setDirty] = useState(false)
   const [night, setNight] = useState(initialTheme)
   const [token, setToken] = useState<string | null>(() => readToken())
@@ -451,7 +459,8 @@ export function App() {
   }
 
   useEffect(() => {
-    const label = view === 'simulate' ? 'Incident simulator · ' : view === 'admin' ? 'Admin · ' : ''
+    const label = view === 'simulate' ? 'Incident simulator · ' : view === 'example'
+      ? 'Case study · ' : view === 'admin' ? 'Admin · ' : ''
     document.title = label + 'Status Monitor · David Kupratis'
   }, [view])
 
@@ -463,22 +472,25 @@ export function App() {
       clearToken()
       setToken(null)
     }
-    // Link directly to the local simulator without requesting the public API.
-    const hash = next === 'simulate' ? '#simulate' : ''
+    const hash = next === 'simulate' || next === 'example' ? '#' + next : ''
     history.replaceState(null, '', location.pathname + location.search + hash)
+    setScenarioHash(hash)
     setView(next)
   }
 
   useEffect(() => {
     function onHashChange() {
-      if (location.hash === '#simulate') {
+      const next = hashView()
+      if (next === 'simulate' || next === 'example') {
         if (dirty && !window.confirm('Discard your unsaved changes?')) {
           history.replaceState(null, '', location.pathname + location.search)
           return
         }
         setDirty(false)
-        setView('simulate')
-      } else if (view === 'simulate') {
+        setScenarioHash(location.hash)
+        setView(next)
+        window.scrollTo(0, 0)
+      } else if (view === 'simulate' || view === 'example') {
         setView('status')
       }
     }
@@ -487,7 +499,7 @@ export function App() {
   }, [view, dirty])
 
   useEffect(() => {
-    if (config || view === 'simulate') return
+    if (config || view === 'simulate' || view === 'example') return
     const controller = new AbortController()
     requestWithDeadline(controller.signal, STATUS_TIMEOUT_MS, fetchConfig)
       .then((body) => {
@@ -522,6 +534,13 @@ export function App() {
             onClick={() => navigate('simulate')}
           >
             Simulator
+          </button>
+          <button
+            type="button"
+            aria-pressed={view === 'example'}
+            onClick={() => navigate('example')}
+          >
+            Case study
           </button>
           <button
             type="button"
@@ -569,7 +588,8 @@ export function App() {
         )
       ) : null}
       {view === 'status' && <Dashboard demo={config?.demo_mode === true} theme={theme} />}
-      {view === 'simulate' && <Simulator theme={theme} />}
+      {view === 'simulate' && <Simulator key={scenarioHash} theme={theme} />}
+      {view === 'example' && <ExampleWeek theme={theme} />}
       <footer>
         <span>David Kupratis</span>
         <a href="https://github.com/dkupratis-debug/status-monitor/actions/workflows/run-checks.yml">Check runs ↗</a>

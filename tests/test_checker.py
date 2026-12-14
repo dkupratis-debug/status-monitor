@@ -7,6 +7,7 @@ the system resolver by accident.
 
 import socket
 from collections.abc import Iterator
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -445,6 +446,42 @@ def test_wildcard_allowlist_is_rejected() -> None:
 def test_allowlist_rejects_urls() -> None:
     with pytest.raises(RuntimeError, match="hosts, not URLs"):
         parse_host_allowlist("https://good.example")
+
+
+@pytest.mark.parametrize(
+    ("dns_seconds", "http_seconds", "ok"),
+    [(5, 0, False), (2, 4, False), (2, 3, False), (2, 2, True)],
+)
+def test_dns_and_headers_share_one_deadline(
+    monkeypatch: pytest.MonkeyPatch, dns_seconds: int, http_seconds: int, ok: bool
+) -> None:
+    elapsed = 0
+    monkeypatch.setattr(
+        "status_monitor.checker.time", SimpleNamespace(monotonic=lambda: elapsed)
+    )
+
+    def resolve(host: str, port: int) -> list[str]:
+        nonlocal elapsed
+        elapsed += dns_seconds
+        return ["8.8.8.8"]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal elapsed
+        assert dns_seconds < 5, "DNS already consumed the deadline"
+        assert request.extensions["timeout"]["read"] == 5 - dns_seconds
+        elapsed += http_seconds
+        return httpx.Response(200)
+
+    result = probe_url(
+        "https://good.example/",
+        resolver=resolve,
+        transport=httpx.MockTransport(handler),
+        allowlist=None,
+        timeout=5,
+    )
+    assert result.ok is ok
+    assert result.error == (None if ok else "timed out")
+    assert result.latency_ms == (dns_seconds + http_seconds) * 1000
 
 
 def test_timeout_is_a_failed_probe() -> None:
