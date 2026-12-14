@@ -27,7 +27,15 @@ def test_security_headers_on_api_and_docs() -> None:
     assert health.headers["content-security-policy"] == (
         "default-src 'none'; frame-ancestors 'none'; base-uri 'none'"
     )
-    assert "https://cdn.jsdelivr.net" in docs.headers["content-security-policy"]
+    assert docs.headers["content-security-policy"] == (
+        "default-src 'none'; "
+        "script-src https://cdn.jsdelivr.net 'unsafe-inline'; "
+        "style-src https://cdn.jsdelivr.net 'unsafe-inline'; "
+        "img-src https://fastapi.tiangolo.com data:; "
+        "connect-src 'self'; "
+        "frame-ancestors 'none'; "
+        "base-uri 'none'"
+    )
 
 
 def test_lifespan_refuses_a_placeholder_key_outside_dev(
