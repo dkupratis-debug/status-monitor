@@ -2,17 +2,17 @@
 
 **When should two failed requests become an incident?** Try a rule, watch the signal change, then compare the result with real monitoring data.
 
-[Run the incident simulator](https://dkupratis-debug.github.io/status-monitor/#simulate) · [See recorded checks](https://dkupratis-debug.github.io/status-monitor/) · [Explore the API](https://status-monitor-afzd.onrender.com/docs)
+[Run the incident simulator](https://dkupratis-debug.github.io/status-monitor/#simulate) · [Explore a fictional week](https://dkupratis-debug.github.io/status-monitor/#example) · [See recorded checks](https://dkupratis-debug.github.io/status-monitor/) · [Explore the API](https://status-monitor-afzd.onrender.com/docs)
 
 [![The fictional Depot API has failed twice. The incident opens at 09:10 and the train stops at a red signal.](docs/simulator.jpg)](https://dkupratis-debug.github.io/status-monitor/#simulate)
 
 ## Try it in 30 seconds
 
-1. Press **Play**. Two HTTP 503 responses open one incident at 09:10. The clock starts with the first failure at 09:05. A successful check at 09:15 closes it after ten minutes.
-2. Switch to **Rate limit** and select **09:05**. Change **Open after** from two failures to one. The same HTTP 429 now opens an incident.
-3. Choose **Missed checks** and select **09:15**. One check passed, but the last result is too old to confirm availability.
+1. Press **Play**. Two HTTP 503 responses open one incident at 09:10. Its duration starts at the first failure at 09:05. A successful check at 09:15 closes it after ten minutes.
+2. Compare the three rules below the replay. Select **3 failures**. This time the service recovers before an incident opens. [Try a sustained failure](https://dkupratis-debug.github.io/status-monitor/#simulate?scenario=sustained&step=3&threshold=3) to see the same rule fire at 09:15. **Copy scenario link** preserves the scenario, rule and selected time.
+3. Open the [fictional case study](https://dkupratis-debug.github.io/status-monitor/#example). All three services show 100% observed uptime over the last day. Select **Coverage** to find the service checked only once. Switch to **24 hours** and **P95 latency** to find the slowdown.
 
-The simulator runs in the browser with fictional data. Its direct link works while the API is waking up. Changing a rule affects only the simulation.
+The simulator and case study use fictional data and run entirely in the browser, even while the API wakes up. The simulator also includes a rate limit and missed checks. Changing a rule affects only the simulation.
 
 ## What the monitor recorded
 
@@ -42,11 +42,11 @@ Open **Admin**, choose **Fill demo login**, then **Log in**. The public demo acc
 - **Response time** shows up to 24 checks per service, oldest to newest. Each chart scales to its own peak. Drag across the bars or focus the chart and use the arrow keys to inspect a check. Stripes mark failures and a cross marks a missing latency. **Last failure** jumps to an earlier failed check when one is available. **Check log** lists the same observations newest first.
 - **Cards** use the API's counts. If an older API omits a count, the dashboard calculates it only when the log covers the period and agrees with the reported uptime. Otherwise it displays **Count unknown**.
 - **Coverage** counts five-minute periods containing a saved check, successful or failed. Several checks in one period count once. The denominator is the entire rolling day (288 periods) or week (2,016), including time before a new monitor existed. Missing periods tell you where evidence is absent. Older APIs show **Unavailable** for coverage.
-- **Timeline** compares up to 24 recent checks per service. Select a block to see the local time range, the latest failure and any later successful check in that block. The 24-hour view uses three-hour blocks and the seven-day view uses 24-hour blocks, both ending at the snapshot time.
-- A dash marks a period with no checks. An ellipsis marks a gap in the available log when the full count cannot be confirmed. A failed check and an empty period mean different things.
+- **Timeline** compares all saved checks in the last 24 hours or seven days. Select a three-hour or daily block to see the latest failure and any later success in local time. Switch between **Checks**, **Coverage** and **P95 latency** to locate the latest failure, the least sampled block or the slowest block by 95th percentile.
+- **Download CSV** exports the selected window with UTC boundaries, counts, coverage, latency and the latest failure per block. The fictional example labels its exports. When an older API supplies no timeline, the page falls back to up to 24 recent checks per service and hides the extra metrics and CSV. In **Checks**, a dash means no checks and an ellipsis means the log cannot confirm what happened.
 - **API read** measures how long this browser took to retrieve the status summary. Each service card shows the separate latency of its last probe.
 - The **moon** and **sun** switch themes across the dashboard, simulator and admin. The browser remembers your choice if local storage is available. Pause freezes the scene. Reduced motion disables animation.
-- **Status report** generates a plain text summary with UTC times, recent results and sample counts. It leaves out URLs and incident notes. You can select the text manually if clipboard access is unavailable.
+- **Status report** summarizes results, coverage and the latest failure in seven days when available. Both exports omit URLs and incident notes. You can select the report manually if clipboard access is unavailable.
 - **Checks overdue** means at least 15 minutes have passed since a check. The page updates the ages even when left open. A missing check time gives an unknown result. If the first snapshot has missing or overdue results, the dashboard reads it once more after 15 seconds to pick up startup checks.
 - **Refresh** reads stored results. If the request fails, the last snapshot stays visible with a warning and a retry button. A maintainer can collect new results through [Run checks](https://github.com/dkupratis-debug/status-monitor/actions/workflows/run-checks.yml) using **Run workflow**.
 - **Replay an incident** opens automatically during a slow start. Your place in the simulation stays selected when the actual results arrive. The replay runs entirely in the browser. The example uses the default two-failure threshold. It never contacts a target or writes an incident.
@@ -95,7 +95,7 @@ The timer runs only while the API process is awake. [Render's free service can s
 | --- | --- | --- | --- |
 | `GET` | `/health` | No | Process is up. Does not query the database. |
 | `GET` | `/config` | No | Demo flag. Demo credentials are included only when demo mode is on. |
-| `GET` | `/status` | No | Enabled monitors: host, state, latency, 24h and 7d uptime, open incident. |
+| `GET` | `/status` | No | Host, state, latency, uptime, coverage, timelines and open incident for each enabled monitor. |
 | `GET` | `/incidents` | No | Incidents, newest first. Includes admin notes. Omits the stored check error. |
 | `GET` | `/monitors` | Admin JWT | Monitor configuration, including the stored URL. Newest first. |
 | `GET` | `/monitors/{id}/checks` | No | Recent check times and outcomes for an enabled monitor. `limit` 1–100, `offset`. |
@@ -108,9 +108,13 @@ The timer runs only while the API process is awake. [Render's free service can s
 
 `GET /status` returns `up`, `down`, or `unknown`. Uptime is a percentage to one decimal, or null when that window has no checks. The `checks_24h` and `checks_7d` fields give the full sample sizes used in those percentages, even if the log shows fewer checks. The host has no userinfo, port, path, or query. Admins can read the stored target URL with `GET /monitors`. Use public targets in the shared demo.
 
-The summary excludes checks later than its snapshot timestamp. One aggregate query per monitor counts both the 24-hour and seven-day windows, including both endpoints. `covered_slots_24h` and `covered_slots_7d` count distinct five-minute periods working backwards from the snapshot. A check exactly at the beginning of a window belongs to its oldest period.
+One [PostgreSQL statement](src/status_monitor/status.py) reads all enabled monitors at the same snapshot. The API derives card totals from two [timelines](src/status_monitor/timeline.py), ordered oldest first. `timeline_24h` has eight three-hour blocks and `timeline_7d` has seven daily blocks. Each block includes `checks`, `passed`, `covered_slots`, `p95_ms`, `latest` and `latest_failure`. P95 uses the nearest rank across recorded latencies, including failed checks, and is null when no latency was recorded.
+
+`covered_slots_24h` and `covered_slots_7d` count distinct five-minute periods working backwards from the snapshot. Both windows include their endpoints and exclude future checks. A check on a shared boundary belongs to the older block. A check exactly at the start of a window belongs to its oldest block.
 
 A failed check streak of `INCIDENT_FAILURE_THRESHOLD` (default 2) opens one incident. The next success resolves it. A monitor has at most one open incident. An admin can also resolve an incident and set notes. Notes are public. The stored probe error is not.
+
+Only the newest eligible check can change an incident. DNS lookup and response headers share the probe timeout. If an admin deletes, disables or changes the target of a monitor during a request, the worker skips the obsolete result and keeps the other monitors' checks.
 
 Login returns an HS256 JWT with `sub` and `exp`. The default lifetime is 30 minutes. A wrong email and a wrong password return the same `401`. Ten attempts per minute per client address return `429` on the next one. The limiter is in memory and covers this process only.
 
@@ -228,6 +232,8 @@ The timer defaults on for a hosted demo with `DEMO_MODE=true`, a check token, an
 src/status_monitor/
   main.py         FastAPI app, CORS, GET /health and /config
   routes.py       Public status, monitors, incidents, and checks
+  status.py       Consistent snapshots and card totals
+  timeline.py     PostgreSQL aggregation for both time windows
   admin_routes.py Authenticated monitor and incident changes
   auth.py         POST /auth/login
   internal.py     POST /internal/run-checks
@@ -241,7 +247,7 @@ src/status_monitor/
   incidents.py    Open and resolve incidents from check streaks
   models.py       Monitor, Check, Incident, and User
 alembic/          Schema migrations
-web/              React dashboard, local incident simulator and admin views
+web/              React dashboard, simulator, fictional case study and admin views
 .github/workflows/
   ci.yml          Lint, tests, and the image build
   run-checks.yml  Scheduled probe trigger

@@ -32,11 +32,11 @@ test('shows a recorded failure, inspects a gap and jumps back to the failure', (
   fireEvent.click(screen.getByRole('button', { name: '24 hours' }))
   expect(screen.queryByText(/HTTP 503/)).not.toBeInTheDocument()
   expect(screen.getAllByRole('button', { name: /Depot,/ })).toHaveLength(8)
-  // At the inclusive 24-hour boundary there's one check. The final block
-  // contains the check exactly three hours earlier and the snapshot itself.
-  expect(screen.getAllByRole('button', { name: /1 of 1 passed/ })).toHaveLength(1)
-  expect(screen.getAllByRole('button', { name: /No checks recorded/ })).toHaveLength(6)
-  expect(screen.getByRole('button', { name: /2 of 2 passed/ })).toHaveAttribute('aria-pressed', 'true')
+  // Match the API's backward-looking periods. The exact three-hour boundary
+  // ends the penultimate block. The oldest block includes the 24-hour edge.
+  const blocks = screen.getAllByRole('button', { name: /Depot,/ })
+  expect(blocks.map(b => b.textContent)).toEqual(['1/1', '—', '—', '—', '—', '—', '1/1', '1/1'])
+  expect(blocks[7]).toHaveAttribute('aria-pressed', 'true')
 })
 
 test('distinguishes a capped log, an older API, and a missing history from empty periods', () => {

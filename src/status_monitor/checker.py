@@ -139,8 +139,7 @@ def probe_url(
         ) as client:
             followed = 0
             while True:
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
+                if time.monotonic() >= deadline:
                     return _failure(started, "timed out")
                 try:
                     resolved = validate_url(
@@ -150,6 +149,10 @@ def probe_url(
                     )
                 except URLRejected as exc:
                     return _failure(started, str(exc))
+                # DNS may have consumed part or all of this probe's budget.
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return _failure(started, "timed out")
                 extensions: dict[str, str] = {}
                 if resolved.sni_hostname is not None:
                     extensions["sni_hostname"] = resolved.sni_hostname
@@ -161,6 +164,9 @@ def probe_url(
                         extensions=extensions or None,
                         timeout=httpx.Timeout(remaining),
                     ) as response:
+                        # HTTPX timeouts apply to individual I/O operations.
+                        if time.monotonic() >= deadline:
+                            return _failure(started, "timed out")
                         status = response.status_code
                         location = response.headers.get("location")
                 except httpx.TimeoutException:
@@ -201,18 +207,22 @@ def run_checks(
     timeout: float = CHECK_TIMEOUT_SECONDS,
     max_redirects: int = MAX_REDIRECTS,
 ) -> list[Check]:
-    """Probe enabled monitors and commit one Check per probe.
+    """Probe enabled monitors and commit results for still-current targets.
 
     Scheduled runs skip monitors checked in the last five minutes.
     Disabled monitors are left alone. ``interval_seconds`` is not read.
-    After each probe, an incident is opened or resolved from the failure
+    After each saved probe, an incident is opened or resolved from the failure
     streak. The probes are committed together. A rejected URL or a timeout
     is a failed Check, not an exception. The returned rows stay readable
     after this function returns.
     """
     hosts = _allowlist(allowlist)
     threshold = get_incident_failure_threshold()
-    targets = select(Monitor).where(Monitor.enabled.is_(True)).order_by(Monitor.id)
+    targets = (
+        select(Monitor.id, Monitor.url)
+        .where(Monitor.enabled.is_(True))
+        .order_by(Monitor.id)
+    )
     if due_only:
         # Serialize *before* reading the latest checks. A waiting worker sees
         # the first worker's committed results under READ COMMITTED.
@@ -226,11 +236,11 @@ def run_checks(
             Check.checked_at <= now,
         )
         targets = targets.where(~recent.exists())
-    monitors = session.scalars(targets).all()
+    monitors = session.execute(targets).all()
     saved: list[Check] = []
-    for monitor in monitors:
+    for monitor_id, url in monitors:
         result = probe_url(
-            monitor.url,
+            url,
             resolver=resolver,
             transport=transport,
             allowlist=hosts,
@@ -238,17 +248,17 @@ def run_checks(
             max_redirects=max_redirects,
         )
         check = Check(
-            monitor_id=monitor.id,
+            monitor_id=monitor_id,
             checked_at=datetime.now(UTC),
             ok=result.ok,
             status_code=result.status_code,
             latency_ms=result.latency_ms,
             error=result.error,
         )
-        # Lock before the insert. The foreign key takes KEY SHARE on the
-        # monitor, and upgrading that to FOR UPDATE in a second transaction
-        # can deadlock.
-        lock_monitor(session, monitor.id)
+        # An admin may have deleted, disabled or retargeted this monitor
+        # during the request. Recheck it under the lock before inserting.
+        if not lock_monitor(session, monitor_id, probed_url=url):
+            continue
         session.add(check)
         session.flush()
         record_check_outcome(session, check, threshold=threshold)

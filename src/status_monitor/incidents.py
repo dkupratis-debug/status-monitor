@@ -8,7 +8,7 @@ uses a savepoint so a concurrent run that won the race does not abort
 this check.
 """
 
-from datetime import datetime
+from datetime import UTC, datetime
 
 from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
@@ -28,19 +28,22 @@ def _clip(message: str | None) -> str | None:
     return message[:_ERROR_LIMIT]
 
 
-def _failure_streak(session: Session, monitor_id: int) -> tuple[int, datetime | None]:
+def _failure_streak(
+    session: Session, monitor_id: int, through: datetime
+) -> tuple[int, datetime | None]:
     """Return the trailing failure count and the oldest failure's time.
 
     The count is not capped. A configured threshold larger than a previous
     query limit still opens an incident once that many failures exist.
     """
+    eligible = [Check.monitor_id == monitor_id, Check.checked_at <= through]
     latest_success = session.scalars(
         select(Check)
-        .where(Check.monitor_id == monitor_id, Check.ok.is_(True))
+        .where(*eligible, Check.ok.is_(True))
         .order_by(Check.checked_at.desc(), Check.id.desc())
         .limit(1)
     ).first()
-    filters = [Check.monitor_id == monitor_id, Check.ok.is_(False)]
+    filters = [*eligible, Check.ok.is_(False)]
     if latest_success is not None:
         filters.append(
             or_(
@@ -65,18 +68,19 @@ def _failure_streak(session: Session, monitor_id: int) -> tuple[int, datetime | 
     return int(total), oldest.checked_at
 
 
-def lock_monitor(session: Session, monitor_id: int) -> None:
-    """Serialize incident changes for one monitor across overlapping runs.
+def lock_monitor(
+    session: Session, monitor_id: int, *, probed_url: str | None = None
+) -> bool:
+    """Lock the monitor and return whether it still matches the probe, if given.
 
     ``FOR NO KEY UPDATE`` does not conflict with the ``KEY SHARE`` lock a
     check insert takes on this monitor. Taking ``FOR UPDATE`` after that
     insert can deadlock when two runs flush the check first.
     """
-    session.execute(
-        select(Monitor.id)
-        .where(Monitor.id == monitor_id)
-        .with_for_update(key_share=True)
-    )
+    target = select(Monitor.id).where(Monitor.id == monitor_id)
+    if probed_url is not None:
+        target = target.where(Monitor.enabled.is_(True), Monitor.url == probed_url)
+    return session.scalar(target.with_for_update(key_share=True)) is not None
 
 
 def _open_incident(session: Session, monitor_id: int) -> Incident | None:
@@ -126,21 +130,30 @@ def record_check_outcome(
     check: Check,
     *,
     threshold: int | None = None,
+    as_of: datetime | None = None,
 ) -> None:
     """Open or resolve the monitor's incident from checks already stored.
 
-    ``check`` must be flushed so it is part of the streak. Calling this
-    again for a check that is no longer the newest trailing failure does
-    not open a second incident.
+    ``check`` must be flushed. Only the newest observation at or before
+    ``as_of`` (default now) can change the incident.
     """
     needed = get_incident_failure_threshold() if threshold is None else threshold
     if needed < 1:
         raise RuntimeError("INCIDENT_FAILURE_THRESHOLD must be at least 1")
     lock_monitor(session, check.monitor_id)
+    horizon = datetime.now(UTC) if as_of is None else as_of
+    latest_id = session.scalar(
+        select(Check.id)
+        .where(Check.monitor_id == check.monitor_id, Check.checked_at <= horizon)
+        .order_by(Check.checked_at.desc(), Check.id.desc())
+        .limit(1)
+    )
+    if latest_id != check.id:
+        return
     if check.ok:
         _resolve(session, check.monitor_id, check.checked_at)
         return
-    count, started_at = _failure_streak(session, check.monitor_id)
+    count, started_at = _failure_streak(session, check.monitor_id, check.checked_at)
     if count < needed or started_at is None:
         return
     _ensure_open(

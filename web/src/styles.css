@@ -320,6 +320,18 @@ footer span { margin-right: auto; font-weight: 650; }
   gap: .8rem;
   grid-template-columns: minmax(0, 1fr);
 }
+.case-notes { margin: 1.5rem 0; }
+.case-notes ol {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+  gap: 1.4rem;
+  color: var(--soft);
+  font-size: .9rem;
+}
+.case-notes strong { display: block; margin-bottom: .35rem; color: var(--ink); }
+.case-notes a { display: block; margin-top: .4rem; }
 .dashboard-tools details {
   background: var(--surface);
   border: 1px solid var(--edge);
