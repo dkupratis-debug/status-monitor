@@ -4,6 +4,8 @@
 
 [Run the incident simulator](https://dkupratis-debug.github.io/status-monitor/#simulate) · [Explore a fictional week](https://dkupratis-debug.github.io/status-monitor/#example) · [See recorded checks](https://dkupratis-debug.github.io/status-monitor/) · [Explore the API](https://status-monitor-afzd.onrender.com/docs)
 
+[![Status Monitor running locally. The dashboard reads all systems operational after the latest checks, then the incident simulator plays an outage: the first HTTP 503 is at 09:05, the incident opens at 09:10, and a success at 09:15 resolves it.](docs/simulator-play.gif)](https://dkupratis-debug.github.io/status-monitor/#simulate)
+
 [![The fictional Depot API has failed twice. The incident opens at 09:10 and the train stops at a red signal.](docs/simulator.jpg)](https://dkupratis-debug.github.io/status-monitor/#simulate)
 
 ## Try it in 30 seconds
