@@ -16,6 +16,8 @@
 
 The simulator and case study use fictional data and run entirely in the browser, even while the API wakes up. The simulator also includes a rate limit and missed checks. Changing a rule affects only the simulation.
 
+[Follow Dave on GitHub](https://github.com/dkupratis-debug) for incident replays that show what monitoring data can and can’t prove.
+
 ## What the monitor recorded
 
 [![Night view of Status Monitor with a failed HTTP 429 check selected in the response-time chart](docs/dashboard.jpg)](https://dkupratis-debug.github.io/status-monitor/)
