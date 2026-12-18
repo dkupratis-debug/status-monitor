@@ -595,6 +595,9 @@ export function App() {
         <a href="https://github.com/dkupratis-debug/status-monitor/actions/workflows/run-checks.yml">Check runs ↗</a>
         <a href="https://github.com/dkupratis-debug/status-monitor">Source code ↗</a>
         <a href="https://dkupratis-debug.github.io/">Portfolio ↗</a>
+        {(view === 'simulate' || view === 'example') && (
+          <a href="https://github.com/dkupratis-debug" rel="noreferrer">Follow Dave on GitHub ↗</a>
+        )}
       </footer>
     </main>
   )
