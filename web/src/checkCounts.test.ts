@@ -38,6 +38,14 @@ test('counts both inclusive boundaries, excluding checks newer than the snapshot
     .toMatchObject({ checks_24h: 2, checks_7d: 3 })
 })
 
+test('coverage does not contradict a known check count', () => {
+  for (const [checks_24h, covered_slots_24h] of [[0, 288], [1, 2], [1, 0], [-1, 0], [NaN, 1]]) {
+    expect(checkCoverage({ ...monitor, checks_24h, covered_slots_24h }, '24h')).toBeNull()
+  }
+  expect(checkCoverage({ ...monitor, checks_24h: 0, covered_slots_24h: 0 }, '24h')?.percent).toBe('0%')
+  expect(checkCoverage({ ...monitor, checks_24h: 300, covered_slots_24h: 1 }, '24h')?.ratio).toBe('1/288')
+})
+
 test('a capped log must reach strictly beyond each window to prove its total', () => {
   const hours = Array.from({ length: 23 }, (_, i) => i)
   const read = (oldest: number) => withCheckCounts(monitor, page([...hours, oldest], 100), generated)

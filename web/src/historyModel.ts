@@ -15,18 +15,32 @@ function validReading(value: Observation | null, expected: boolean) {
 }
 
 /** Never combine a truncated set of buckets with full-window counts. */
-export function fullTimeline(monitor: StatusMonitor, period: Period) {
+export function fullTimeline(monitor: StatusMonitor, period: Period, end: number) {
   const buckets = period === '24h' ? monitor.timeline_24h : monitor.timeline_7d
   const { blocks, slots } = PERIODS[period]
-  if (!Array.isArray(buckets) || buckets.length !== blocks) return null
+  if (!Number.isFinite(end) || !Array.isArray(buckets) || buckets.length !== blocks) return null
+  const size = slots * 300_000
+  function inBlock(reading: Observation | null, index: number) {
+    if (!reading) return true
+    const age = end - Date.parse(reading.checked_at)
+    if (age < 0 || age > blocks * size) return false
+    const position = Math.max(0, blocks - 1 - Math.floor(age / size))
+    // Server timestamps retain microseconds; Date.parse truncates them. At an
+    // exact millisecond boundary, a check can belong to the next newer block.
+    return position === index || (age > 0 && age < blocks * size &&
+      age % size === 0 && position + 1 === index)
+  }
   let count = 0, passed = 0, covered = 0
-  for (const b of buckets) {
+  for (const [index, b] of buckets.entries()) {
     if (!b || ![b.checks, b.passed, b.covered_slots].every(n => Number.isSafeInteger(n) && n >= 0) ||
       b.passed > b.checks || b.covered_slots > Math.min(slots, b.checks) ||
       (b.covered_slots === 0) !== (b.checks === 0) ||
       (b.p95_ms !== null && (!Number.isSafeInteger(b.p95_ms) || b.p95_ms < 0 || !b.checks)) ||
       !validReading(b.latest, b.checks > 0) || !validReading(b.latest_failure, b.passed < b.checks) ||
-      b.latest_failure?.ok || (b.latest?.ok === false && !b.latest_failure)) return null
+      b.latest_failure?.ok || (b.latest?.ok === false && !b.latest_failure) ||
+      (b.latest?.ok === true && b.passed === 0) ||
+      !inBlock(b.latest, index) || !inBlock(b.latest_failure, index) ||
+      (b.latest && b.latest_failure && Date.parse(b.latest_failure.checked_at) > Date.parse(b.latest.checked_at))) return null
     count += b.checks
     passed += b.passed
     covered += b.covered_slots
@@ -35,7 +49,8 @@ export function fullTimeline(monitor: StatusMonitor, period: Period) {
   const coverage = period === '24h' ? monitor.covered_slots_24h : monitor.covered_slots_7d
   const uptime = period === '24h' ? monitor.uptime_24h : monitor.uptime_7d
   if (total !== count || coverage !== covered) return null
-  if (count ? uptime === null || Math.abs(passed * 100 / count - uptime) > .05 + 1e-9 : uptime !== null) return null
+  if (count ? typeof uptime !== 'number' || !Number.isFinite(uptime) || uptime < 0 || uptime > 100 ||
+    Math.abs(passed * 100 / count - uptime) > .05 + 1e-9 : uptime !== null) return null
   return { buckets, passed }
 }
 
@@ -59,7 +74,7 @@ export function makeRow(monitor: TimedMonitor, checks: CheckRow[] | null | undef
   const { blocks, slots: capacity } = PERIODS[period]
   const size = capacity * 300_000
   const expected = period === '24h' ? monitor.checks_24h : monitor.checks_7d
-  const full = fullTimeline(monitor, period)
+  const full = fullTimeline(monitor, period, end)
   const buckets = full?.buckets ?? recentBuckets(checks ?? [], end, blocks, size)
   const complete = !!full || (checks != null && expected === buckets.reduce((sum, b) => sum + b.checks, 0))
   const slots = buckets.map((bucket, index) => {

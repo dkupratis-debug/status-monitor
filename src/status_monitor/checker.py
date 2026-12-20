@@ -190,7 +190,11 @@ def probe_url(
                 if location is None or location.strip() == "":
                     return _failure(started, "redirect is missing a location", status)
                 followed += 1
-                current = urljoin(resolved.logical_url, location.strip())
+                try:
+                    current = urljoin(resolved.logical_url, location.strip())
+                except ValueError:
+                    # A malformed Location must not abort the whole check pass.
+                    return _failure(started, "redirect has an invalid location", status)
     except httpx.TimeoutException:
         return _failure(started, "timed out")
     except httpx.TransportError as exc:

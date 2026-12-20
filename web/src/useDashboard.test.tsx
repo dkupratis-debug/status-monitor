@@ -102,3 +102,21 @@ test('keeps saved readings on failed refresh and replaces them on a successful r
     expect(url).not.toContain('/internal/')
   }
 })
+
+
+test('a history response for another monitor cannot become this monitor log or legacy check time', async () => {
+  vi.useFakeTimers()
+  const legacy = { ...monitor, last_checked_at: undefined }
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.endsWith('/status')) return Response.json({ generated_at: generated, monitors: [legacy] })
+    if (url.includes('/incidents')) return Response.json({ incidents: [] })
+    return Response.json({ monitor_id: 99, total: 1, offset: 0, limit: 24, checks: [
+      { id: 1, ok: true, checked_at: checked, status_code: 200, latency_ms: 42 },
+    ] })
+  }))
+  const { result } = renderHook(useDashboard)
+  await act(async () => vi.advanceTimersByTimeAsync(0))
+  expect(result.current.page?.history[1]).toBeNull()
+  expect(result.current.monitors[0]).toMatchObject({ state: 'unknown', lastCheckedAt: null })
+  expect(result.current.monitors[0].checks_24h).toBeUndefined()
+})

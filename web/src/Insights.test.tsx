@@ -50,9 +50,9 @@ test('shows failures outside the log and compares p95 and coverage even when the
 test('rejects inconsistent rollups and falls back to a clearly marked partial log', () => {
   for (const first of [{ checks: -1 }, { p95_ms: -1 }, { covered_slots: 2 },
     { latest_failure: null }, { latest: { ...failure, checked_at: 'bad' } }]) {
-    expect(fullTimeline({ ...depot, timeline_7d: [{ ...week[0], ...first }, ...week.slice(1)] }, '7d')).toBeNull()
+    expect(fullTimeline({ ...depot, timeline_7d: [{ ...week[0], ...first }, ...week.slice(1)] }, '7d', end)).toBeNull()
   }
-  expect(fullTimeline({ ...depot, uptime_7d: 100 }, '7d')).toBeNull()
+  expect(fullTimeline({ ...depot, uptime_7d: 100 }, '7d', end)).toBeNull()
   render(<Timeline monitors={[{ ...depot, checks_7d: 27 }]} history={{ 8: [{ ...good, id: 99 }] }} generatedAt={generatedAt} />)
   expect(screen.getByText(/Partial history/)).toBeVisible()
   expect(screen.getByText('1 of 1 passed')).toBeVisible()
@@ -67,6 +67,41 @@ test('CSV retains UTC boundaries, real zeros and missing values without notes, a
   expect(csv).toContain('snapshot,8,Monitor #8,2026-11-30T12:00:00.000Z,2026-12-01T12:00:00.000Z,1,0,1,1,288,,2026-12-01T11:00:00.000Z,503')
   expect(csv).toContain(',25,25,0,24,288,82,,')
   expect(historyCsv([row, { ...row, aggregated: false }], false)).toBeNull()
+})
+
+test('does not export rollups whose observations contradict the counts or snapshot window', () => {
+  const inconsistent = [
+    { ...week[0], latest: { ...failure, ok: true } },
+    { ...week[0], latest: { ...failure, checked_at: '2027-01-01T00:00:00Z' }, latest_failure: { ...failure, checked_at: '2027-01-01T00:00:00Z' } },
+    { ...week[0], latest: { ...failure, checked_at: '2026-11-01T00:00:00Z' } },
+    { ...week[0], latest_failure: { ...failure, checked_at: '2026-12-01T11:30:00Z' } },
+  ]
+  for (const first of inconsistent) {
+    const row = makeRow({ ...depot, timeline_7d: [first, ...week.slice(1)] }, null, end, '7d')
+    expect(row.aggregated).toBe(false)
+    expect(historyCsv([row], false)).toBeNull()
+  }
+  for (const uptime_7d of [Number.NaN, Infinity, '96.2' as unknown as number]) {
+    expect(makeRow({ ...depot, uptime_7d }, null, end, '7d').aggregated).toBe(false)
+  }
+})
+
+test('accepts the oldest inclusive boundary and backward-looking block boundary', () => {
+  for (const days of [7, 6]) {
+    const observation = { ...failure, checked_at: new Date(end - days * 86_400_000).toISOString() }
+    const timeline_7d = [{ ...week[0], latest: observation, latest_failure: observation }, ...week.slice(1)]
+    expect(makeRow({ ...depot, timeline_7d }, null, end, '7d').aggregated).toBe(true)
+  }
+})
+
+test('retains a valid server bucket when sub-millisecond precision is lost at its boundary', () => {
+  const snapshot = Date.parse('2026-12-20T18:00:00.000500Z')
+  const observation = { ...good, checked_at: '2026-12-20T15:00:00.000600Z' }
+  const timeline_24h = [...Array(7).fill(empty) as TimelineBucket[], {
+    ...empty, checks: 1, passed: 1, covered_slots: 1, latest: observation, p95_ms: 29,
+  }]
+  const value = { ...depot, checks_24h: 1, covered_slots_24h: 1, uptime_24h: 100, timeline_24h }
+  expect(makeRow(value, null, snapshot, '24h').aggregated).toBe(true)
 })
 
 test('the case study and its exports are marked fictional, with consistent exact totals and no API calls', () => {

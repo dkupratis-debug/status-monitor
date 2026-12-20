@@ -116,6 +116,8 @@ export function useDashboard() {
               const recent = await requestWithDeadline(
                 signal, DETAILS_TIMEOUT_MS, (child) => fetchRecentChecks(monitor.id, child),
               )
+              // Counts and displayed history must describe the requested monitor.
+              if (recent.monitor_id !== monitor.id) throw new Error('Mismatched check history')
               // A newer check may have landed between these two API calls.
               const checks = recent.checks.filter((check) => Date.parse(check.checked_at) <= generated)
               return { monitor: withCheckCounts(monitor, recent, generated), checks }

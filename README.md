@@ -220,6 +220,12 @@ The Pages build requires an HTTPS `VITE_API_BASE_URL` repository variable with n
 
 The timer defaults on for a hosted demo with `DEMO_MODE=true`, a check token, and a host allowlist outside dev and test. Set `CHECK_SCHEDULER_ENABLED=false` to use the workflow alone, or `true` to opt in elsewhere. A token is always required, and demo mode also requires the allowlist. The sampling target is five minutes for all enabled monitors. The stored `interval_seconds` field is reserved for future per-monitor scheduling.
 
+## Response and session failure handling
+
+A malformed redirect Location becomes a failed probe with a generic diagnostic and the redirect status; its raw header is not saved in that error. History responses must name the requested monitor before they are shown under it. Timeline exports reject aggregates whose observations fall outside their snapshot buckets or contradict their counts; coverage is unavailable when it contradicts a known check total. This is bounded defensive validation, not a complete runtime schema validator for every API field.
+
+If session storage is blocked, login state stays in memory for the current page. A failed storage removal clears that page's state but cannot guarantee deletion of an older stored token after reload. Browser storage restrictions and server-side token revocation are separate concerns.
+
 ## Limitations
 
 - Render's free service sleeps after a period without traffic. The workflow waits for up to six health checks. A healthy response means the process is serving. The separate check request also needs the database. The workflow sends that request once because a timeout can occur after results have been saved.

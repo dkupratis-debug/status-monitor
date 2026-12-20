@@ -9,6 +9,9 @@ export function checkCoverage(monitor: StatusMonitor, period: '24h' | '7d') {
   const slots = period === '24h' ? monitor.covered_slots_24h : monitor.covered_slots_7d
   const total = period === '24h' ? SLOTS_PER_DAY : SLOTS_PER_DAY * 7
   if (slots === undefined || !Number.isInteger(slots) || slots < 0 || slots > total) return null
+  const checks = period === '24h' ? monitor.checks_24h : monitor.checks_7d
+  if (checks !== undefined && (!Number.isSafeInteger(checks) || checks < slots ||
+    (checks === 0) !== (slots === 0))) return null
   return {
     percent: percent.format(slots / total),
     ratio: slots.toLocaleString() + '/' + total.toLocaleString(),

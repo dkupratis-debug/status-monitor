@@ -273,7 +273,8 @@ test('shows a partial outage and missing uptime as no data', async () => {
       if (path.includes('/incidents')) {
         return json(noIncidents)
       }
-      return json({ ...checks, monitor_id: 2, total: 0, checks: [] })
+      const monitorId = Number(path.match(/\/monitors\/(\d+)\/checks/)?.[1])
+      return json({ ...checks, monitor_id: monitorId, total: 0, checks: [] })
     }),
   )
 
