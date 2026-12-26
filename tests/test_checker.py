@@ -210,6 +210,35 @@ def test_probe_closes_redirect_and_success_responses_without_reading_bodies() ->
     assert success_body.closed
 
 
+@pytest.mark.parametrize(
+    ("status", "location"),
+    [
+        (301, "https://[malformed"),
+        (302, "//[malformed"),
+        (307, "http://[malformed"),
+    ],
+)
+def test_malformed_redirect_is_a_failed_probe(status: int, location: str) -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(status, headers={"location": location})
+
+    result = probe_url(
+        "https://good.example/start",
+        resolver=_mapped({"good.example": ["8.8.8.8"]}),
+        transport=httpx.MockTransport(handler),
+        allowlist=None,
+    )
+
+    assert len(seen) == 1
+    assert result.ok is False
+    assert result.status_code == status
+    assert result.error == "redirect has an invalid location"
+    assert result.latency_ms >= 0
+
+
 def test_redirect_to_a_non_http_scheme_stops() -> None:
     seen: list[httpx.Request] = []
 

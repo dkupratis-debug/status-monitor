@@ -62,3 +62,19 @@ test('selects plain text if copying fails, without inferring ambiguous counts or
   expect(field.value).toContain('100.0% (count unknown) · 7d 98.0% (2000 checks)')
   expect(field.value).toContain('Coverage of five-minute periods · 24h unavailable · 7d unavailable')
 })
+
+test.each([undefined, '100', Number.NaN, Infinity, -1, 101])('renders an unavailable rate for malformed uptime %s', (value) => {
+  render(<StatusReport generatedAt={generatedAt} monitors={[{
+    ...example, uptime_24h: value as unknown as number,
+  }]} outdated={false} />)
+  expect(screen.getByLabelText<HTMLTextAreaElement>('Status report text').value)
+    .toContain('Observed uptime · 24h unavailable')
+})
+
+test('does not call a non-null percentage a zero-check result', () => {
+  render(<StatusReport generatedAt={generatedAt} monitors={[{
+    ...example, checks_24h: 0, uptime_24h: 100,
+  }]} outdated={false} />)
+  expect(screen.getByLabelText<HTMLTextAreaElement>('Status report text').value)
+    .toContain('Observed uptime · 24h unavailable')
+})

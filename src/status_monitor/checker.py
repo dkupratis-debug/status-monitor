@@ -32,6 +32,7 @@ from status_monitor.models import Check, Monitor
 from status_monitor.ssrf import (
     Resolver,
     URLRejected,
+    has_url_controls,
     resolve_host,
     validate_url,
 )
@@ -124,7 +125,7 @@ def probe_url(
     hosts = _allowlist(allowlist)
     started = time.monotonic()
     deadline = started + timeout
-    current = url.strip()
+    current = url
     client_transport: httpx.BaseTransport
     if transport is None:
         client_transport = httpx.HTTPTransport(retries=0, trust_env=False)
@@ -187,10 +188,18 @@ def probe_url(
                     return _failure(started, f"HTTP {status}", status)
                 if followed >= max_redirects:
                     return _failure(started, "too many redirects", status)
+                if location is not None and has_url_controls(location):
+                    return _failure(started, "redirect has an invalid location", status)
                 if location is None or location.strip() == "":
                     return _failure(started, "redirect is missing a location", status)
                 followed += 1
-                current = urljoin(resolved.logical_url, location.strip())
+                try:
+                    current = urljoin(resolved.logical_url, location.strip())
+                except ValueError:
+                    # A malformed Location must not abort the whole check pass.
+                    return _failure(started, "redirect has an invalid location", status)
+    except httpx.InvalidURL:
+        return _failure(started, "invalid request URL")
     except httpx.TimeoutException:
         return _failure(started, "timed out")
     except httpx.TransportError as exc:
