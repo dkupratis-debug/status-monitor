@@ -33,6 +33,11 @@ class URLRejected(Exception):
     """The URL failed a check. The message is safe to store on a Check row."""
 
 
+def has_url_controls(value: str) -> bool:
+    """Detect raw ASCII controls before URL parsers can discard them."""
+    return any(ord(char) < 32 or ord(char) == 127 for char in value)
+
+
 @dataclass(frozen=True)
 class ResolvedURL:
     """A URL that passed the checks, and the address to connect to."""
@@ -200,6 +205,8 @@ def validate_url(
     the host, including when another address is public. ``resolver`` is
     read at call time when omitted, so tests can replace ``resolve_host``.
     """
+    if has_url_controls(url):
+        raise URLRejected("URL contains control characters")
     if resolver is None:
         resolver = resolve_host
     try:

@@ -1,9 +1,10 @@
 """Authenticated monitor and incident changes."""
 
 from datetime import UTC, datetime
+from typing import Annotated
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_validator
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
@@ -12,10 +13,20 @@ from status_monitor.demo import DEMO_CAP_LOCK_KEY, DEMO_MONITOR_CAP
 from status_monitor.models import Incident, Monitor
 from status_monitor.schemas import IncidentRead, MonitorRead
 from status_monitor.security import CurrentAdmin, DbSession
-from status_monitor.ssrf import URLRejected, validate_url
+from status_monitor.ssrf import URLRejected, has_url_controls, validate_url
 from status_monitor.status import public_host
 
 router = APIRouter(tags=["admin"])
+
+
+def _url_without_controls(value: object) -> object:
+    # Run before Pydantic strips whitespace; tabs/newlines must not disappear.
+    if isinstance(value, str) and has_url_controls(value):
+        raise ValueError("URL contains control characters")
+    return value
+
+
+MonitorURL = Annotated[str, BeforeValidator(_url_without_controls)]
 
 
 class MonitorCreate(BaseModel):
@@ -24,7 +35,7 @@ class MonitorCreate(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     name: str = Field(min_length=1, max_length=200)
-    url: str = Field(min_length=1, max_length=2048)
+    url: MonitorURL = Field(min_length=1, max_length=2048)
     enabled: bool = True
     interval_seconds: int = Field(default=300, gt=0, le=86400)
 
@@ -35,9 +46,19 @@ class MonitorUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     name: str | None = Field(default=None, min_length=1, max_length=200)
-    url: str | None = Field(default=None, min_length=1, max_length=2048)
+    url: MonitorURL | None = Field(default=None, min_length=1, max_length=2048)
     enabled: bool | None = None
     interval_seconds: int | None = Field(default=None, gt=0, le=86400)
+
+    @model_validator(mode="before")
+    @classmethod
+    def reject_explicit_null(cls, value: object) -> object:
+        """Omitting a field is valid; clearing a required column is not."""
+        if isinstance(value, dict):
+            for field in ("name", "url", "enabled", "interval_seconds"):
+                if field in value and value[field] is None:
+                    raise ValueError(f"{field} cannot be null")
+        return value
 
 
 class IncidentUpdate(BaseModel):

@@ -202,6 +202,8 @@ From `web/`: `npm run lint`, `npm run typecheck`, and `npm test`.
 
 Pytest creates `status_monitor_test` on the same server, migrates it, and clears it between tests. `APP_ENV=test` accepts the published placeholder key.
 
+[Input recovery tests](tests/test_input_recovery.py) exercise real API requests and PostgreSQL persistence: rejected partial updates leave every field unchanged, and a legacy malformed URL records a failed check without losing the valid monitors before or after it. DNS and HTTP responses in those probe tests are simulated; they do not contact public targets.
+
 ## Deploy
 
 Nothing in this repository creates the Neon database, the Render service, the GitHub secret, or the Pages site. The steps below are the ones to run by hand after merge.
@@ -222,7 +224,11 @@ The timer defaults on for a hosted demo with `DEMO_MODE=true`, a check token, an
 
 ## Response and session failure handling
 
-A malformed redirect Location becomes a failed probe with a generic diagnostic and the redirect status; its raw header is not saved in that error. History responses must name the requested monitor before they are shown under it. Timeline exports reject aggregates whose observations fall outside their snapshot buckets or contradict their counts; coverage is unavailable when it contradicts a known check total. This is bounded defensive validation, not a complete runtime schema validator for every API field.
+Monitor creates and URL updates reject raw ASCII control characters before whitespace trimming or URL parsing. Percent-encoded path data remains valid. A partial monitor update may omit a field, but cannot set `name`, `url`, `enabled`, or `interval_seconds` to null; those requests return `422` without saving any changes. Incident notes may still be cleared with null.
+
+A malformed stored URL or redirect becomes a failed probe with a generic diagnostic, allowing other monitors' observations to be saved. The redirect status is retained when the checker receives the response; it is unavailable when the HTTP client rejects the response first. Raw rejected URLs and redirect headers are not copied into those diagnostics.
+
+History responses must name the requested monitor before they are shown under it. Timeline exports reject aggregates whose observations fall outside their snapshot buckets or contradict their counts; coverage is unavailable when it contradicts a known check total. This is bounded defensive validation, not a complete runtime schema validator for every API field.
 
 If session storage is blocked, login state stays in memory for the current page. A failed storage removal clears that page's state but cannot guarantee deletion of an older stored token after reload. Browser storage restrictions and server-side token revocation are separate concerns.
 
