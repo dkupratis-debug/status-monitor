@@ -48,9 +48,12 @@ function overallState(monitors: TimedMonitor[]): Overall {
   return 'unknown'
 }
 
-function formatPercent(value: number | null): string {
+function formatPercent(value: unknown): string {
   if (value === null) {
     return 'No data'
+  }
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 100) {
+    return 'Unavailable'
   }
   return `${value.toFixed(1)}%`
 }

@@ -245,6 +245,81 @@ test('shows operational status, host, uptime, and recent checks', async () => {
   expect(screen.getByText('Last latency').nextElementSibling).toHaveTextContent('42 ms')
 })
 
+const uptimePeriods = [
+  { field: 'uptime_24h', label: '24h uptime', otherLabel: '7d uptime', otherValue: '98.0%' },
+  { field: 'uptime_7d', label: '7d uptime', otherLabel: '24h uptime', otherValue: '99.5%' },
+] as const
+
+async function verifyUptimeCard(
+  period: typeof uptimePeriods[number], value: unknown, expected: string, overflow = false,
+) {
+  const snapshot = {
+    ...operational,
+    monitors: [
+      { ...operational.monitors[0], last_checked_at: operational.generated_at, [period.field]: value },
+      { ...operational.monitors[0], id: 2, name: 'Unaffected', last_checked_at: operational.generated_at },
+    ],
+  }
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.endsWith('/config')) return json({ demo_mode: false })
+    if (url.endsWith('/status')) {
+      // JSON.stringify would turn Infinity into null. An overflowing JSON number
+      // exercises the real Response.json parser instead of replacing that parser.
+      if (overflow) return new Response(JSON.stringify(snapshot).replace('"overflow"', '1e309'), {
+        headers: { 'Content-Type': 'application/json' },
+      })
+      return json(snapshot)
+    }
+    if (url.includes('/incidents')) return json(noIncidents)
+    const monitorId = Number(url.match(/\/monitors\/(\d+)\/checks/)?.[1])
+    if (monitorId === 1 || monitorId === 2) {
+      return json({ ...checks, monitor_id: monitorId, total: 0, checks: [] })
+    }
+    throw new Error('Unexpected test request')
+  }))
+
+  render(<App />)
+  const card = within(await screen.findByRole('article', { name: 'API' }))
+  const metric = (label: string) => card.getByText(label).nextElementSibling?.querySelector('span')?.textContent
+  expect(metric(period.label)).toBe(expected)
+  expect(metric(period.otherLabel)).toBe(period.otherValue)
+  const unaffected = screen.getByRole('article', { name: 'Unaffected' })
+  expect(unaffected).toBeVisible()
+  expect(within(unaffected).getByText('99.5%')).toBeVisible()
+  expect(within(unaffected).getByText('98.0%')).toBeVisible()
+  await screen.findByText('No active incidents.')
+  expect(screen.getByRole('button', { name: 'Refresh' })).toBeEnabled()
+}
+
+const invalidUptime = [
+  { name: 'missing value', value: undefined },
+  { name: 'numeric string', value: '99.5' },
+  { name: 'object', value: {} },
+  { name: 'boolean', value: true },
+  { name: 'negative rate', value: -1 },
+  { name: 'rate above 100', value: 101 },
+]
+
+test.each(uptimePeriods.flatMap(period => invalidUptime.map(input => ({ ...input, period }))))(
+  'uptime cards retain the dashboard for $name in $period.field', async ({ period, value }) => {
+    await verifyUptimeCard(period, value, 'Unavailable')
+  },
+)
+
+test.each(uptimePeriods)('uptime cards reject an overflowing JSON number in $field', async period => {
+  await verifyUptimeCard(period, 'overflow', 'Unavailable', true)
+})
+
+test.each(uptimePeriods.flatMap(period => [
+  { value: 0, expected: '0.0%' },
+  { value: 100, expected: '100.0%' },
+  { value: null, expected: 'No data' },
+].map(input => ({ ...input, period }))))(
+  'uptime cards preserve $expected in $period.field', async ({ period, value, expected }) => {
+    await verifyUptimeCard(period, value, expected)
+  },
+)
+
 test('shows a partial outage and missing uptime as no data', async () => {
   const body: StatusResponse = {
     generated_at: '2026-12-04T16:00:00Z',
